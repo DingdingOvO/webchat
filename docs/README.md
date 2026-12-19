@@ -9,4 +9,5 @@
 | 技术栈 | [docs/tech/README.md](tech/README.md) | 前后端技术、存储层、数据流 |
 | 部署指南 | [docs/deploy/README.md](deploy/README.md) | 19 种部署方式总览、Docker/K8s/VPS 部署 |
 | 客户端打包 | [docs/CLIENTS.md](CLIENTS.md) | 服务器地址配置、选择服务器页、桌面/手机打包说明 |
+| 测试套件 | [tests/README.md](../tests/README.md) | pytest 接口/端到端测试、多平台 CI 矩阵、本地运行 |
 | 完整部署 | [DEPLOY.md](../DEPLOY.md) | 19 种部署方式完整文档 |

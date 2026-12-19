@@ -9,8 +9,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @ControllerAdvice
@@ -35,6 +37,28 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<?> handleBusiness(BusinessException ex) {
         return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, ex.getMessage()));
+    }
+
+    /**
+     * 请求体校验失败（@Valid）应如实返回 400，而不是落到兜底处理器变成 500。
+     * 否则客户端传错字段只会看到「服务器内部错误」，无法据此修正请求。
+     */
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<?> handleValidation(MethodArgumentNotValidException ex) {
+        String field =
+                ex.getBindingResult().getFieldErrors().stream()
+                        .findFirst()
+                        .map(e -> e.getField())
+                        .orElse("参数");
+        return ResponseEntity.badRequest()
+                .body(Map.of(FIELD_ERROR, "参数校验失败: " + field));
+    }
+
+    /** 缺少必填请求参数（如 convKey）是客户端错误，返回 400 而非 500。 */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<?> handleMissingParam(MissingServletRequestParameterException ex) {
+        return ResponseEntity.badRequest()
+                .body(Map.of(FIELD_ERROR, "缺少参数: " + ex.getParameterName()));
     }
 
     /**

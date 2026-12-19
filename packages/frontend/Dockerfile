@@ -4,14 +4,16 @@
 # ============================================================
 
 # Stage 1: Node 构建前端
+# 构建 context 为仓库根（见 docker-compose.yaml / ci-cd.yml），monorepo 依赖在根 lockfile。
 FROM node:22-alpine AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
+COPY packages/frontend/package.json ./packages/frontend/package.json
 RUN npm ci
 
-COPY . .
-RUN npm run build
+COPY packages/frontend/ ./packages/frontend
+RUN npm run build -w packages/frontend
 
 # Stage 2: Nginx 运行（支持环境变量动态后端地址）
 FROM nginx:alpine
@@ -20,10 +22,10 @@ FROM nginx:alpine
 RUN apk add --no-cache gettext
 
 # 复制构建产物
-COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build /app/packages/frontend/dist /usr/share/nginx/html
 
 # nginx 配置模板（含 $BACKEND_URL 占位符）
-COPY nginx.conf /etc/nginx/conf.d/default.conf.template
+COPY packages/frontend/nginx.conf /etc/nginx/conf.d/default.conf.template
 
 # 启动脚本：先替换环境变量，再启动 nginx
 RUN echo '#!/bin/sh' > /docker-entrypoint.sh && \

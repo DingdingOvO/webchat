@@ -71,8 +71,8 @@ services:
   # ============================================================
   frontend:
     build:
-      context: ./packages/frontend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: packages/frontend/Dockerfile
     container_name: webchat-frontend
     restart: unless-stopped
     depends_on:
