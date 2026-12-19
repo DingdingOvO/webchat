@@ -237,6 +237,14 @@ function ChatPageInner() {
       const data = msg.data as { userId: number; online: boolean };
       if (!data) return;
       setFriends((prev) => prev.map((f) => (f.id === data.userId ? { ...f, online: data.online } : f)));
+      /* 聊天头部显示的是 activeContact.user.online（来自 contacts），
+         它是首屏从 friends 复制出来的独立对象。只更新 friends 不会同步到这里，
+         导致对方上线/离线时顶部状态一直是旧的。这里一并同步。 */
+      setContacts((prev) =>
+        prev.map((c) =>
+          c.type === 'p2p' && c.user?.id === data.userId ? { ...c, user: { ...c.user, online: data.online } } : c,
+        ),
+      );
     });
 
     const unsub3 = subscribe('typing', (msg) => {
@@ -644,7 +652,15 @@ function ChatPageInner() {
                     const now = Date.now();
                     if (now - lastTypingSent.current < 3000) return;
                     lastTypingSent.current = now;
-                    const receiverId = Number(activeConvKey.split(':').find((id) => id !== String(userId)));
+                    /* 与 handleSend 保持一致：必须先去掉 'p2p:' 前缀再取数字。
+                       旧写法在 ['p2p','5','10'] 上 find 第一个非 userId 项会命中 'p2p'，
+                       Number('p2p') = NaN → if 为 false → typing 帧从未发出，
+                       表现为「对方永远看不到正在输入」。 */
+                    const receiverId = activeConvKey
+                      .replace('p2p:', '')
+                      .split(':')
+                      .map(Number)
+                      .find((id) => id !== userId);
                     if (receiverId) wsSend({ type: 'typing', receiverId });
                   }}
                   onKeyDown={(e) => {
