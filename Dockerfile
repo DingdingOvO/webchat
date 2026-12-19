@@ -1,10 +1,12 @@
 FROM node:22-alpine AS frontend-build
 WORKDIR /app
-COPY packages/frontend/package.json packages/frontend/package-lock.json ./packages/frontend/
-RUN cd packages/frontend && npm ci
+# monorepo 只有根 lockfile（workspaces 提升依赖），必须在根安装。
+COPY package.json package-lock.json ./
+COPY packages/frontend/package.json ./packages/frontend/package.json
+RUN npm ci
 COPY packages/frontend/ ./packages/frontend
 COPY docs/ ./docs
-RUN cd packages/frontend && npm run build
+RUN npm run build -w packages/frontend
 
 FROM maven:3.9-eclipse-temurin-26 AS backend-build
 WORKDIR /app

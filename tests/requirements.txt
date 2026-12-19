@@ -1,0 +1,5 @@
+# WebChat 测试套件依赖
+# API 集成测试 + Playwright 端到端测试
+pytest>=8.0,<10
+requests>=2.31
+playwright>=1.44
