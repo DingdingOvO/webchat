@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeftIcon } from '../components/Icons';
 import ThemeToggle from '../components/ThemeToggle';
+import { apiFetch } from '../config/apiClient';
 import { useAuth } from '../context/AuthContext';
 import styles from './SettingsPage.module.css';
 
@@ -19,7 +20,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     if (!auth) return;
-    fetch('/api/auth/me', { headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token } })
+    apiFetch('/api/auth/me', { headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token } })
       .then((r) => r.json())
       .then((d) => {
         if (d.avatar) setAvatar(d.avatar);
@@ -33,7 +34,7 @@ export default function SettingsPage() {
     setLoading(true);
     setMsg(null);
     try {
-      const res = await fetch('/api/users/profile/username', {
+      const res = await apiFetch('/api/users/profile/username', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -71,7 +72,7 @@ export default function SettingsPage() {
       setLoading(true);
       setMsg(null);
       try {
-        const res = await fetch('/api/users/profile/avatar', {
+        const res = await apiFetch('/api/users/profile/avatar', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -105,7 +106,7 @@ export default function SettingsPage() {
     setLoading(true);
     setMsg(null);
     try {
-      const res = await fetch('/api/users/profile/password', {
+      const res = await apiFetch('/api/users/profile/password', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',

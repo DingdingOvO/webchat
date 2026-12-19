@@ -1,5 +1,6 @@
 const path = require('path');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
+const CopyWebpackPlugin = require('copy-webpack-plugin');
 
 module.exports = (env, argv) => {
   const isDev = argv.mode === 'development';
@@ -58,6 +59,10 @@ module.exports = (env, argv) => {
     plugins: [
       new HtmlWebpackPlugin({
         template: './public/index.html',
+      }),
+      // config.js 需在产物里可被运行时替换（打包时填 serverUrl），原样复制不做处理。
+      new CopyWebpackPlugin({
+        patterns: [{ from: 'public/config.js', to: 'config.js' }],
       }),
     ],
     devServer: {

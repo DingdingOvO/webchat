@@ -11,11 +11,8 @@ jobs:
   # Frontend Quality
   # ================================================================
   frontend-quality:
-    name: Frontend — TypeCheck + Lint + Format + Stylelint + Spell
+    name: Frontend — TypeCheck + Lint + Test + Build
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: packages/frontend
     steps:
       - uses: actions/checkout@v4
 
@@ -24,19 +21,22 @@ jobs:
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: packages/frontend/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
         run: npm ci
 
       - name: Type check
-        run: npx tsc --noEmit
+        run: npm run typecheck -w packages/frontend
 
       - name: Biome check
-        run: npx biome check src/
+        run: npm run lint -w packages/frontend
+
+      - name: Unit tests
+        run: npm run test:frontend
 
       - name: Build
-        run: npm run build
+        run: npm run build:frontend
 
   # ================================================================
   # Backend Quality

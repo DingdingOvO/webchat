@@ -16,6 +16,7 @@ import {
 import { MessageList } from '../components/MessageList';
 import ThemeToggle from '../components/ThemeToggle';
 import { formatTime, toMillis } from '../components/time';
+import { apiFetch } from '../config/apiClient';
 import { useAuth } from '../context/AuthContext';
 import { useWs, WebSocketProvider } from '../context/WebSocketContext';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -66,11 +67,11 @@ function ChatPageInner() {
       setDataLoading(true);
       try {
         const [fRes, gRes, pRes] = await Promise.all([
-          fetch('/api/users/friends', {
+          apiFetch('/api/users/friends', {
             headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
           }),
-          fetch('/api/groups', { headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token } }),
-          fetch('/api/users/friend-requests/pending', {
+          apiFetch('/api/groups', { headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token } }),
+          apiFetch('/api/users/friend-requests/pending', {
             headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
           }),
         ]);
@@ -101,7 +102,7 @@ function ChatPageInner() {
       const results = await Promise.all(
         contacts.map(async (c) => {
           try {
-            const res = await fetch(`/api/chat/messages?convKey=${encodeURIComponent(c.key)}`, {
+            const res = await apiFetch(`/api/chat/messages?convKey=${encodeURIComponent(c.key)}`, {
               headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
             });
             if (!res.ok) return [c.key, [] as MessageDTO[]] as const;
@@ -144,7 +145,7 @@ function ChatPageInner() {
       if (!auth) return;
       setMessageLoading(true);
       try {
-        const res = await fetch(`/api/chat/messages?convKey=${encodeURIComponent(convKey)}`, {
+        const res = await apiFetch(`/api/chat/messages?convKey=${encodeURIComponent(convKey)}`, {
           headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
         });
         if (!res.ok) {
@@ -260,7 +261,7 @@ function ChatPageInner() {
       return;
     }
     try {
-      const res = await fetch(`/api/users/search?q=${encodeURIComponent(q.trim())}`, {
+      const res = await apiFetch(`/api/users/search?q=${encodeURIComponent(q.trim())}`, {
         headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
       });
       if (!res.ok) {
@@ -277,7 +278,7 @@ function ChatPageInner() {
   async function addFriend(id: number) {
     if (!auth) return;
     try {
-      const res = await fetch('/api/users/friend-requests', {
+      const res = await apiFetch('/api/users/friend-requests', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -300,13 +301,13 @@ function ChatPageInner() {
   async function handleRequestAction(id: number, action: 'accept' | 'reject') {
     if (!auth) return;
     try {
-      const res = await fetch(`/api/users/friend-requests/${id}/${action}`, {
+      const res = await apiFetch(`/api/users/friend-requests/${id}/${action}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
       });
       if (res.ok) {
         setPendingRequests((prev) => prev.filter((r) => r.id !== id));
-        const fRes = await fetch('/api/users/friends', {
+        const fRes = await apiFetch('/api/users/friends', {
           headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
         });
         if (fRes.ok) {

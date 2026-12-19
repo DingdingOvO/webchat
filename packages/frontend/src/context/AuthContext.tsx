@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { apiFetch } from '../config/apiClient';
 import type { AuthInfo } from '../types';
 
 const AUTH_KEY = 'webchat_auth';
@@ -42,7 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!token) return;
     const id = setInterval(async () => {
       try {
-        const res = await fetch('/api/auth/me', {
+        const res = await apiFetch('/api/auth/me', {
           headers: { Authorization: `Bearer ${token}`, 'X-Auth-Token': token },
         });
         if (!res.ok) setAuth(null);
