@@ -7,6 +7,7 @@
   "scripts": {
     "build:frontend": "npm run build -w packages/frontend",
     "dev:frontend": "npm run dev -w packages/frontend",
+    "test:frontend": "npm run test -w packages/frontend",
     "build": "npm run build:frontend"
   },
   "dependencies": {

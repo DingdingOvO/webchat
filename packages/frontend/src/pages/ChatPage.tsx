@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { hueIndex } from '../components/avatarHue';
 import CreateGroupModal from '../components/CreateGroupModal';
-import { buildConversations } from '../components/conversations';
+import { buildContacts, buildConversations } from '../components/conversations';
 import {
   AddIcon,
   ArrowLeftIcon,
@@ -81,20 +81,7 @@ function ChatPageInner() {
         setFriends(fData);
         setGroups(gData);
         setPendingRequests(pData);
-        setContacts([
-          ...fData.map((u) => ({
-            key: `p2p:${Math.min(userId, u.id)}:${Math.max(userId, u.id)}`,
-            type: 'p2p' as const,
-            name: u.nickname || u.username,
-            user: u,
-          })),
-          ...gData.map((g) => ({
-            key: `group:${g.id}`,
-            type: 'group' as const,
-            name: g.name,
-            group: g,
-          })),
-        ]);
+        setContacts(buildContacts(fData, gData, userId));
       } catch (_err) {
         /* 首屏加载失败时保持空列表，不阻塞界面 */
       } finally {
@@ -322,7 +309,13 @@ function ChatPageInner() {
         const fRes = await fetch('/api/users/friends', {
           headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
         });
-        if (fRes.ok) setFriends(await fRes.json());
+        if (fRes.ok) {
+          const updated: UserDTO[] = await fRes.json();
+          setFriends(updated);
+          /* 接受好友后必须重建 contacts：消息 tab 的会话入口与点开聊天都以它为准。
+             旧写法只更新 friends，导致新好友要刷新页面才出现在消息列表里。 */
+          setContacts(buildContacts(updated, groups, userId));
+        }
       }
     } catch (_err) {
       /* 忽略 */
@@ -690,16 +683,11 @@ function ChatPageInner() {
           friends={friends}
           onClose={() => setShowGroupModal(false)}
           onCreated={(g) => {
-            setGroups((prev) => [...prev, g]);
-            setContacts((prev) => [
-              ...prev,
-              {
-                key: `group:${g.id}`,
-                type: 'group' as const,
-                name: g.name,
-                group: g,
-              },
-            ]);
+            setGroups((prev) => {
+              const next = [...prev, g];
+              setContacts(buildContacts(friends, next, userId));
+              return next;
+            });
           }}
         />
       )}

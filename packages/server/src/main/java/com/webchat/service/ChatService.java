@@ -148,7 +148,9 @@ public class ChatService {
                 .sorted(
                         Comparator.comparing(
                                 MessageDTO::createdAt,
-                                Comparator.nullsFirst(Comparator.naturalOrder())))
+                                // null 时间只可能来自脏的热缓存数据。这类消息不该用 nullsFirst
+                                // 顶到聊天记录最上方（会显示成 1970 年），应沉到底部。
+                                Comparator.nullsLast(Comparator.naturalOrder())))
                 .collect(Collectors.toList());
     }
 }
