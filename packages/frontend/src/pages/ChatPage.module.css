@@ -1,10 +1,17 @@
-/* 聊天主界面 —— 满屏两区：侧栏 300px + 会话区
-   层次靠「面」：侧栏 surface、会话区 bg，中间一条 1px 分割线。 */
-
+/* 聊天主界面 —— 居中圆角卡片：侧栏 320px + 会话区
+   @why 满屏铺开会让内容贴着浏览器边缘、右侧大片死白，缺少视觉焦点；
+   居中卡片 + 中性背景给应用一个明确边界，视线自然收拢到对话本身。 */
 .layout {
   display: flex;
-  height: 100vh;
-  background: var(--bg);
+  width: min(1180px, calc(100vw - 48px));
+  height: min(820px, calc(100vh - 48px));
+  margin: auto;
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-app);
+  box-shadow: var(--shadow-app);
   overflow: hidden;
 }
 
@@ -131,6 +138,7 @@
 }
 .toolBtn:active {
   background: var(--surface-active);
+  transform: scale(0.92);
 }
 
 /* 搜索框常驻：搜索是高频动作，藏进图标后面等于没有 */
@@ -402,10 +410,29 @@
   padding: var(--s-3);
   border-radius: var(--r-lg);
   cursor: pointer;
-  transition: background-color var(--dur-1) var(--ease);
+  position: relative;
+  transition:
+    background-color var(--dur-1) var(--ease),
+    transform var(--dur-1) var(--ease);
+}
+/* 选中态左侧色条：从零高度展开，明确「当前所在的会话」而不只靠底色。 */
+.row::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 3px;
+  height: 0;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  transform: translateY(-50%);
+  transition: height var(--dur-2) var(--ease);
 }
 .row:hover {
   background: var(--surface-hover);
+}
+.row:active {
+  transform: scale(0.985);
 }
 .rowActive {
   background: var(--accent-subtle);
@@ -413,12 +440,20 @@
 .rowActive:hover {
   background: var(--accent-subtle);
 }
+.rowActive::before {
+  height: 24px;
+}
+/* 头像微推：hover 整行时给头像一点「可进入」的反馈 */
+.row:hover .rowAvatar {
+  transform: scale(1.06);
+}
 
 /* 头像：按对象取稳定色相，提升对比度。
    旧版统一灰底灰字，一列头像糊成一片，扫读时完全分不出谁是谁。 */
 .rowAvatar {
   width: 40px;
   height: 40px;
+  transition: transform var(--dur-2) var(--ease);
   border-radius: var(--r-full);
   display: flex;
   align-items: center;
@@ -480,6 +515,10 @@
   height: 11px;
   border-radius: var(--r-full);
   border: 2px solid var(--surface);
+  transition: transform var(--dur-2) var(--ease);
+}
+.row:hover .presence {
+  transform: scale(1.18);
 }
 .presenceOnline {
   background: var(--success);
@@ -632,6 +671,40 @@
   font-size: var(--t-xs);
   color: var(--text-tertiary);
   margin-top: 1px;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+/* typing 三点：标准「对方正在输入」反馈，循环但幅度极小、语义明确 */
+.typingDots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.typingDots i {
+  width: 4px;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  animation: typingBounce 1.2s var(--ease) infinite;
+}
+.typingDots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typingDots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes typingBounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
 }
 
 /* 消息区：最大 720px 居中，长行不难读 */
@@ -710,9 +783,17 @@
 }
 .sendBtn:hover:not(:disabled) {
   background: var(--accent-hover);
+  box-shadow: var(--bubble-mine-shadow);
 }
 .sendBtn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.94);
+}
+/* 纸飞机前冲：发送意图的轻微反馈，图标与按钮分离过渡 */
+.sendBtn svg {
+  transition: transform var(--dur-1) var(--ease);
+}
+.sendBtn:hover:not(:disabled) svg {
+  transform: translateX(1px) translateY(-1px);
 }
 /* 禁用态用中性面，不要「淡掉的强调色」——那种看起来像坏掉的按钮 */
 .sendBtn:disabled {
@@ -766,6 +847,20 @@
 .msgGroupMine {
   align-self: flex-end;
   align-items: flex-end;
+}
+/* 只让最新一组入场：新消息到来有轻反馈，滚动历史时不会整屏乱动。 */
+.messagesInner > .msgGroup:last-of-type {
+  animation: msgIn var(--dur-2) var(--ease) both;
+}
+@keyframes msgIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* 群聊发言人：小头像 + 名字，帮助快速扫读「谁在说」 */
@@ -824,11 +919,19 @@
   background: var(--bubble-other-bg);
   color: var(--bubble-other-text);
   border: 1px solid var(--border);
+  transition:
+    border-color var(--dur-1) var(--ease),
+    box-shadow var(--dur-1) var(--ease);
+}
+.bubbleOther:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
 }
 
 .bubbleMine {
   background: var(--bubble-mine-bg);
   color: var(--bubble-mine-text);
+  box-shadow: var(--bubble-mine-shadow);
 }
 
 /* 组内首尾气泡收角，让「一组」在视觉上自成一个整体 */

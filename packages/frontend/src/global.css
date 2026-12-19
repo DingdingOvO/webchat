@@ -21,14 +21,16 @@
   --n-800: #24292e;
   --n-900: #14171a;
 
-  --accent-500: #2563eb;
-  --accent-600: #1d4ed8;
-  --accent-subtle-500: #eff4ff;
+  --accent-500: #0d9488;
+  --accent-600: #0b7f75;
+  --accent-700: #0f766e;
+  --accent-subtle-500: #e6f5f2;
 }
 
 /* ---------- 2. 语义令牌（浅色） ---------- */
 :root {
-  --bg: var(--n-25);
+  /* 中性浅灰背景：只比卡片略深，让居中卡片浮起来，不带任何色相 */
+  --bg: #eef1f6;
   --surface: var(--n-0);
   --surface-sunken: var(--n-50);
   --surface-hover: var(--n-100);
@@ -55,11 +57,15 @@
   --warning: #b7791f;
   --warning-subtle: #fdf6e7;
 
-  /* 气泡 */
-  --bubble-mine-bg: var(--accent);
+  /* 气泡：自己的消息用青绿渐变，克制、不抢内容 */
+  --bubble-mine-bg: linear-gradient(135deg, var(--accent-500), var(--accent-700));
   --bubble-mine-text: var(--text-on-accent);
+  --bubble-mine-shadow: 0 4px 14px rgba(13, 148, 136, 0.22);
   --bubble-other-bg: var(--surface);
   --bubble-other-text: var(--text);
+
+  /* 渐变强调色：主按钮、发送按钮复用，与气泡呼应 */
+  --accent-gradient: linear-gradient(135deg, var(--accent-500), var(--accent-700));
 
   /* 头像色相轮转：8 组，浅底深字，保证 AA 以上对比度。
      用于让同一列头像彼此可区分，而不是糊成一片灰。 */
@@ -80,12 +86,13 @@
   --hue-7-bg: #dcebdd;
   --hue-7-fg: #2c6030;
 
-  /* 阴影：仅浮层 */
+  /* 阴影：仅浮层。app 卡片用更大幅度的柔和投影 */
   --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
   --shadow-md: 0 4px 16px rgba(16, 24, 40, 0.08), 0 1px 3px rgba(16, 24, 40, 0.04);
   --shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.12), 0 2px 8px rgba(16, 24, 40, 0.06);
+  --shadow-app: 0 20px 60px rgba(16, 24, 40, 0.12), 0 4px 14px rgba(16, 24, 40, 0.05);
 
-  --ring: 0 0 0 3px rgba(37, 99, 235, 0.2);
+  --ring: 0 0 0 3px rgba(13, 148, 136, 0.25);
   --scrim: rgba(16, 24, 40, 0.45);
 
   color-scheme: light;
@@ -93,11 +100,11 @@
 
 /* ---------- 3. 语义令牌（深色，独立校准） ---------- */
 :root[data-theme="dark"] {
-  --bg: #0f1115;
-  --surface: #191c20;
-  --surface-sunken: #141619;
-  --surface-hover: #20242a;
-  --surface-active: #282d34;
+  --bg: #0f1117;
+  --surface: #14171f;
+  --surface-sunken: #0f1117;
+  --surface-hover: #1c2029;
+  --surface-active: #242933;
 
   --border: #282d34;
   --border-strong: #363c45;
@@ -108,10 +115,12 @@
   --text-disabled: #4b535e;
   --text-on-accent: #ffffff;
 
-  --accent: #4d84f5;
-  --accent-hover: #6b98f7;
-  --accent-subtle: #1a2338;
-  --accent-text: #93b4fb;
+  --accent: #14b8a6;
+  --accent-500: #14b8a6;
+  --accent-700: #0d9488;
+  --accent-hover: #2dd4bf;
+  --accent-subtle: #0f2e2a;
+  --accent-text: #5eead4;
 
   --success: #34c07d;
   --success-subtle: #14261d;
@@ -120,10 +129,12 @@
   --warning: #d9a441;
   --warning-subtle: #26200f;
 
-  --bubble-mine-bg: var(--accent);
+  --bubble-mine-bg: linear-gradient(135deg, var(--accent-500), var(--accent-700));
   --bubble-mine-text: var(--text-on-accent);
+  --bubble-mine-shadow: 0 4px 16px rgba(0, 0, 0, 0.38);
   --bubble-other-bg: var(--surface-hover);
   --bubble-other-text: var(--text);
+  --accent-gradient: linear-gradient(135deg, var(--accent-500), var(--accent-700));
 
   /* 深色下改为「深底浅字」，色相保持一致以便跨主题识别同一个人 */
   --hue-0-bg: #1b2a48;
@@ -146,8 +157,9 @@
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-app: 0 28px 80px rgba(0, 0, 0, 0.6), 0 4px 20px rgba(0, 0, 0, 0.4);
 
-  --ring: 0 0 0 3px rgba(77, 132, 245, 0.28);
+  --ring: 0 0 0 3px rgba(20, 184, 166, 0.32);
   --scrim: rgba(0, 0, 0, 0.6);
 
   color-scheme: dark;
@@ -169,11 +181,12 @@
   --s-24: 96px;
 
   /* 圆角：容器越大越大 */
-  --r-xs: 4px;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 10px;
-  --r-xl: 14px;
+  --r-xs: 5px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --r-app: 22px;
   --r-full: 9999px;
 
   /* 排版 */

@@ -598,13 +598,24 @@ function ChatPageInner() {
               <div className={styles.chatMeta}>
                 <div className={styles.chatName}>{activeContact.name}</div>
                 <div className={styles.chatSub}>
-                  {typingConv === activeConvKey
-                    ? '正在输入…'
-                    : activeContact.type === 'p2p'
-                      ? activeContact.user?.online
-                        ? '在线'
-                        : '离线'
-                      : `群组 · ${activeContact.group?.memberCount || '?'} 人`}
+                  {typingConv === activeConvKey ? (
+                    <>
+                      <span>正在输入</span>
+                      <span className={styles.typingDots} aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                    </>
+                  ) : activeContact.type === 'p2p' ? (
+                    activeContact.user?.online ? (
+                      '在线'
+                    ) : (
+                      '离线'
+                    )
+                  ) : (
+                    `群组 · ${activeContact.group?.memberCount || '?'} 人`
+                  )}
                 </div>
               </div>
             </header>
