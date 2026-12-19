@@ -98,11 +98,7 @@ describe('buildConversations', () => {
     convMsgs.set('group:9', [msg('m1', 'hi', '2026-01-01T00:00:00.000Z')]);
     convMsgs.set('p2p:1:2', [msg('m2', 'yo', '2026-01-02T00:00:00.000Z')]);
 
-    const result = buildConversations(
-      convMsgs,
-      [contact('group:9', 'Team'), contact('p2p:1:2', 'Bob')],
-      new Map(),
-    );
+    const result = buildConversations(convMsgs, [contact('group:9', 'Team'), contact('p2p:1:2', 'Bob')], new Map());
 
     expect(result.find((c) => c.key === 'group:9')?.type).toBe('group');
     expect(result.find((c) => c.key === 'p2p:1:2')?.type).toBe('p2p');

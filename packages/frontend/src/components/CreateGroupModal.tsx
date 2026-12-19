@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { apiFetch } from '../config/apiClient';
 import { useAuth } from '../context/AuthContext';
 import type { GroupDTO, UserDTO } from '../types';
 import styles from './CreateGroupModal.module.css';
@@ -31,7 +32,7 @@ export default function CreateGroupModal({ friends, onClose, onCreated }: Props)
     setLoading(true);
     setError('');
     try {
-      const res = await fetch('/api/groups', {
+      const res = await apiFetch('/api/groups', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

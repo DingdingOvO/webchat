@@ -72,7 +72,7 @@ function MessageListInner({ messages, userId, contactType, emptyIcon }: Props) {
      切到别的会话再切回来也停在旧位置。 */
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+  }, []);
 
   if (messages.length === 0) {
     return (

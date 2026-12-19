@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { wsUrl } from '../config/apiClient';
 import { useAuth } from './AuthContext';
 
 type WsMessage = Record<string, unknown>;
@@ -33,13 +34,11 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
     if (wsRef.current?.readyState === WebSocket.CONNECTING) return;
 
-    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const host = location.host;
     // token 改走首帧 auth，不进 URL query：避免泄漏到代理/网关日志，
     // 也规避 sandbox 路由参数与 token 拼接后被后端截错的问题。
     const sandboxParams = location.search || '';
-    const wsUrl = `${protocol}//${host}/ws/chat${sandboxParams}`;
-    const ws = new WebSocket(wsUrl);
+    const url = wsUrl(`/ws/chat${sandboxParams}`);
+    const ws = new WebSocket(url);
 
     ws.onopen = () => {
       // 首帧认证：连接建立后立即发送 token，服务端认证通过前不处理任何业务帧。

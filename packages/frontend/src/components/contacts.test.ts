@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { GroupDTO, UserDTO } from '../types';
 import { buildContacts } from './conversations';
 
-const user = (id: number, username: string, nickname = ''): UserDTO =>
-  ({ id, username, nickname }) as UserDTO;
+const user = (id: number, username: string, nickname = ''): UserDTO => ({ id, username, nickname }) as UserDTO;
 const group = (id: number, name: string): GroupDTO => ({ id, name }) as GroupDTO;
 
 /**
