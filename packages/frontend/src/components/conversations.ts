@@ -1,5 +1,28 @@
-import type { Contact, MessageDTO } from '../types';
+import type { Contact, GroupDTO, MessageDTO, UserDTO } from '../types';
 import { toMillis } from './time';
+
+/**
+ * 由好友与群组派生完整联系人列表——消息 tab 的会话入口与点开聊天都依赖它。
+ * 会话键按双方 id 大小规范化，保证与后端 conversationKey 一致（A→B、B→A 同一会话）。
+ * 抽出为纯函数是为了让「接受好友 / 建群后重建联系人」与首屏用同一份规则，
+ * 避免各处重复实现导致新好友要刷新才出现。
+ */
+export function buildContacts(friends: UserDTO[], groups: GroupDTO[], userId: number): Contact[] {
+  return [
+    ...friends.map((u) => ({
+      key: `p2p:${Math.min(userId, u.id)}:${Math.max(userId, u.id)}`,
+      type: 'p2p' as const,
+      name: u.nickname || u.username,
+      user: u,
+    })),
+    ...groups.map((g) => ({
+      key: `group:${g.id}`,
+      type: 'group' as const,
+      name: g.name,
+      group: g,
+    })),
+  ];
+}
 
 export interface Conversation {
   key: string;
