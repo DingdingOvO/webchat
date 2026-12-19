@@ -35,12 +35,15 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
 
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = location.host;
-    // 保留页面 URL 中的 sandbox 路由参数（预览环境需要）
+    // token 改走首帧 auth，不进 URL query：避免泄漏到代理/网关日志，
+    // 也规避 sandbox 路由参数与 token 拼接后被后端截错的问题。
     const sandboxParams = location.search || '';
-    const wsUrl = `${protocol}//${host}/ws/chat?token=${token}${sandboxParams ? `&${sandboxParams.slice(1)}` : ''}`;
+    const wsUrl = `${protocol}//${host}/ws/chat${sandboxParams}`;
     const ws = new WebSocket(wsUrl);
 
     ws.onopen = () => {
+      // 首帧认证：连接建立后立即发送 token，服务端认证通过前不处理任何业务帧。
+      ws.send(JSON.stringify({ type: 'auth', token }));
       setConnected(true);
       reconnectDelay.current = 1000;
       if (reconnectTimer.current) {

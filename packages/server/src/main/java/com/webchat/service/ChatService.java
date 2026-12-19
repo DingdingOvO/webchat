@@ -109,37 +109,46 @@ public class ChatService {
     }
 
     public List<MessageDTO> getMessages(String conversationKey) {
-        List<String> hot = stateStore.getHotMessages(conversationKey, HOT_MSG_COUNT);
-        if (!hot.isEmpty()) {
-            return hot.stream()
-                    .map(
-                            json -> {
-                                try {
-                                    return mapper.readValue(json, MessageDTO.class);
-                                } catch (JsonProcessingException ex) {
-                                    // 热消息缓存里混入了无法反序列化的脏数据。
-                                    // 若静默丢弃，用户会看到「消息少了一条」且无法解释。
-                                    if (LOG.isWarnEnabled()) {
-                                        LOG.warn("热消息反序列化失败，已跳过该条", ex);
-                                    }
-                                    return null;
-                                }
-                            })
-                    .filter(Objects::nonNull)
-                    .collect(Collectors.toList());
-        }
+        /* @why 历史完整性优先：MongoDB 是消息权威源，必须先取全量 Historical。
+        旧逻辑「热缓存非空即短路」导致用户永远只能看到最近 50 条，MongoDB 里的更早消息不可见。
+        热缓存仅作补充（覆盖刚写入、Mongo 尚未落库的最新消息），按 id 去重后按时间升序返回。 */
         List<MessageDoc> docs = msgRepo.findByConversationKeyOrderByCreatedAtAsc(conversationKey);
-        return docs.stream()
-                .map(
-                        d ->
-                                new MessageDTO(
-                                        d.getId(),
-                                        d.getSenderId(),
-                                        d.getSenderName(),
-                                        d.getReceiverId(),
-                                        d.getType(),
-                                        d.getContent(),
-                                        d.getCreatedAt()))
+        Map<String, MessageDTO> byId =
+                docs.stream()
+                        .collect(
+                                Collectors.toMap(
+                                        MessageDoc::getId,
+                                        d ->
+                                                new MessageDTO(
+                                                        d.getId(),
+                                                        d.getSenderId(),
+                                                        d.getSenderName(),
+                                                        d.getReceiverId(),
+                                                        d.getType(),
+                                                        d.getContent(),
+                                                        d.getCreatedAt()),
+                                        (a, b) -> a,
+                                        LinkedHashMap::new));
+
+        List<String> hot = stateStore.getHotMessages(conversationKey, HOT_MSG_COUNT);
+        for (String json : hot) {
+            try {
+                MessageDTO dto = mapper.readValue(json, MessageDTO.class);
+                // putIfAbsent：MongoDB 已落库的以权威数据为准，热缓存只补缺失的那部分。
+                byId.putIfAbsent(dto.id(), dto);
+            } catch (JsonProcessingException ex) {
+                // 热缓存脏数据不应阻断历史读取，留痕即可。
+                if (LOG.isWarnEnabled()) {
+                    LOG.warn("热消息反序列化失败，已跳过该条", ex);
+                }
+            }
+        }
+
+        return byId.values().stream()
+                .sorted(
+                        Comparator.comparing(
+                                MessageDTO::createdAt,
+                                Comparator.nullsFirst(Comparator.naturalOrder())))
                 .collect(Collectors.toList());
     }
 }

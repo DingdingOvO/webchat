@@ -93,4 +93,33 @@ public class WebSocketSessionManager {
         Map<String, WebSocketSession> userSessions = sessions.get(userId);
         return userSessions != null && !userSessions.isEmpty();
     }
+
+    /**
+     * 向当前所有在线会话广播同一条文本。
+     *
+     * @why 在线状态变更需要即时通知全部在线端。走 Redis Pub/Sub 需新增订阅类并解决「广播给谁」的二次分发，
+     *     而本管理器本就是单实例内存映射（见类注释），直接遍历与架构现状一致，不引入多实例假承诺。
+     * @side-effect 单个会话推送失败只留痕、不影响其余会话，语义与 {@link #sendToUser(Long, String)} 一致。
+     */
+    @SuppressWarnings("PMD.AvoidCatchingGenericException")
+    public void broadcastToAll(String message) {
+        TextMessage text = new TextMessage(message);
+        sessions.values().stream()
+                .flatMap(userSessions -> userSessions.values().stream())
+                .filter(WebSocketSession::isOpen)
+                .forEach(
+                        session -> {
+                            try {
+                                session.sendMessage(text);
+                            } catch (Exception ex) {
+                                // 广播是尽力而为：一个端推送失败不该中断对其他端的通知。
+                                if (LOG.isWarnEnabled()) {
+                                    LOG.warn(
+                                            "广播消息失败: sessionId={}, 原因={}",
+                                            LogSanitizer.safe(session.getId()),
+                                            LogSanitizer.safe(ex.getMessage()));
+                                }
+                            }
+                        });
+    }
 }

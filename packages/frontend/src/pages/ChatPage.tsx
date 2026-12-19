@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { hueIndex } from '../components/avatarHue';
 import CreateGroupModal from '../components/CreateGroupModal';
@@ -54,6 +54,10 @@ function ChatPageInner() {
   const [showChat, setShowChat] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
   const [messageLoading, setMessageLoading] = useState(false);
+  /* 正在输入的会话键：由 typing 帧驱动，超时自动清除。 */
+  const [typingConv, setTypingConv] = useState<string | null>(null);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTypingSent = useRef(0);
 
   /* ---- load initial data ---- */
   useEffect(() => {
@@ -235,9 +239,20 @@ function ChatPageInner() {
       setFriends((prev) => prev.map((f) => (f.id === data.userId ? { ...f, online: data.online } : f)));
     });
 
+    const unsub3 = subscribe('typing', (msg) => {
+      const data = msg.data as { conversationKey: string; userId: number };
+      if (!data || data.userId === userId || !data.conversationKey) return;
+      setTypingConv(data.conversationKey);
+      if (typingTimer.current) clearTimeout(typingTimer.current);
+      // 5 秒无新 typing 帧则自动清除提示（后端 Redis 键 TTL 为 10 秒，前端取一半更跟手）。
+      typingTimer.current = setTimeout(() => setTypingConv(null), 5000);
+    });
+
     return () => {
       unsub1();
       unsub2();
+      unsub3();
+      if (typingTimer.current) clearTimeout(typingTimer.current);
     };
   }, [subscribe, activeConvKey, userId]);
 
@@ -583,11 +598,13 @@ function ChatPageInner() {
               <div className={styles.chatMeta}>
                 <div className={styles.chatName}>{activeContact.name}</div>
                 <div className={styles.chatSub}>
-                  {activeContact.type === 'p2p'
-                    ? activeContact.user?.online
-                      ? '在线'
-                      : '离线'
-                    : `群组 · ${activeContact.group?.memberCount || '?'} 人`}
+                  {typingConv === activeConvKey
+                    ? '正在输入…'
+                    : activeContact.type === 'p2p'
+                      ? activeContact.user?.online
+                        ? '在线'
+                        : '离线'
+                      : `群组 · ${activeContact.group?.memberCount || '?'} 人`}
                 </div>
               </div>
             </header>
@@ -609,7 +626,16 @@ function ChatPageInner() {
                   type="text"
                   placeholder="输入消息…"
                   value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
+                  onChange={(e) => {
+                    setInputText(e.target.value);
+                    // 输入中提示：仅 P2P 会话有效（后端 typing 按 p2p 会话键分发），3 秒节流避免刷屏。
+                    if (!e.target.value || !activeConvKey || !activeConvKey.startsWith('p2p:')) return;
+                    const now = Date.now();
+                    if (now - lastTypingSent.current < 3000) return;
+                    lastTypingSent.current = now;
+                    const receiverId = Number(activeConvKey.split(':').find((id) => id !== String(userId)));
+                    if (receiverId) wsSend({ type: 'typing', receiverId });
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
