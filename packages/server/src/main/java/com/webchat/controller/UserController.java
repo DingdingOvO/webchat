@@ -1,5 +1,6 @@
 package com.webchat.controller;
 
+import com.webchat.dto.FriendRequestRequest;
 import com.webchat.dto.UserDTO;
 import com.webchat.kvstore.RedisStateStore;
 import com.webchat.model.User;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.http.ResponseEntity;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -60,13 +62,13 @@ public class UserController {
 
     @PostMapping("/friend-request")
     public ResponseEntity<?> sendRequest(
-            @RequestBody Map<String, Long> body,
+            @Valid @RequestBody FriendRequestRequest body,
             @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
                     String xAuth,
             @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
                     String auth) {
         User me = authentication.authenticate(xAuth, auth);
-        userService.sendFriendRequest(me.getId(), body.get("userId"));
+        userService.sendFriendRequest(me.getId(), body.userId());
         return ResponseEntity.ok(Map.of("ok", true));
     }
 
@@ -87,8 +89,8 @@ public class UserController {
                     String xAuth,
             @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
                     String auth) {
-        authentication.authenticate(xAuth, auth);
-        userService.acceptFriendRequest(id);
+        User me = authentication.authenticate(xAuth, auth);
+        userService.acceptFriendRequest(id, me.getId());
         return ResponseEntity.ok(Map.of("ok", true));
     }
 
@@ -99,8 +101,8 @@ public class UserController {
                     String xAuth,
             @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
                     String auth) {
-        authentication.authenticate(xAuth, auth);
-        userService.rejectFriendRequest(id);
+        User me = authentication.authenticate(xAuth, auth);
+        userService.rejectFriendRequest(id, me.getId());
         return ResponseEntity.ok(Map.of("ok", true));
     }
 
