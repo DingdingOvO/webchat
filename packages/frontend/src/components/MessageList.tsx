@@ -67,12 +67,12 @@ function MessageListInner({ messages, userId, contactType, emptyIcon }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => buildGroups(messages, userId, contactType), [messages, userId, contactType]);
 
-  /* 消息数量变化时自动滚到底部：切换会话、收到新消息都会触发。
-     旧写法依赖数组为空，只在挂载时滚一次，导致进入应用后新消息永远停在上方、
+  /* 消息列表变化时自动滚到底部：切换会话、收到新消息都会触发。
+     此前依赖数组为空，只在挂载时滚一次，导致进入应用后新消息永远停在上方、
      切到别的会话再切回来也停在旧位置。 */
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, []);
+  }, [messages]);
 
   if (messages.length === 0) {
     return (

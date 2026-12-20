@@ -104,7 +104,7 @@
   white-space: nowrap;
 }
 .meStatusOffline {
-  color: var(--warning);
+  color: var(--text-tertiary);
 }
 
 /* 功能入口行：搜索框 + 两个有含义的按钮 */
@@ -580,7 +580,7 @@
   padding: 0 5px;
   border-radius: var(--r-full);
   background: var(--danger);
-  color: #fff;
+  color: var(--text-on-accent);
   font-size: 11px;
   font-weight: 600;
   display: flex;
@@ -969,15 +969,28 @@
 }
 
 @media (max-width: 767px) {
+  /* 手机上是应用而非「悬浮小卡片」：满幅、无边框圆角阴影；
+     100dvh 应对移动浏览器地址栏伸缩（100vh 会被裁掉一块）。 */
+  .layout {
+    width: 100vw;
+    height: 100dvh;
+    position: fixed;
+    inset: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
   .sidebar {
     width: 100%;
     min-width: 0;
     border-right: none;
   }
+  /* 会话视图以覆盖层呈现（而非与列表视图并存两套画框），返回键收起。 */
   .main {
     position: fixed;
     inset: 0;
     z-index: 20;
+    background: var(--surface);
   }
   .mainHidden {
     display: none;
@@ -997,4 +1010,20 @@
   .msgGroup {
     max-width: 84%;
   }
+}
+
+/* ===================== 气泡组收角 =====================
+   一组连续消息自成一体：组内相邻侧的圆角收小（--r-xs），组外侧保持大圆角（--r-lg）。
+   此前 first/last-child 的角半径与默认值完全相同，是无效样式——注释宣称的视觉效果从未生效。 */
+.msgStack > .bubble:first-child {
+  border-start-start-radius: var(--r-lg);
+  border-end-start-radius: var(--r-xs);
+}
+
+.msgStack > .bubble:last-child {
+  border-end-start-radius: var(--r-lg);
+}
+
+.msgStack > .bubble:only-child {
+  border-end-start-radius: var(--r-lg);
 }

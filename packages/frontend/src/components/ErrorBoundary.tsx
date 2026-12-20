@@ -41,8 +41,8 @@ export default class ErrorBoundary extends Component<Props, State> {
             onClick={this.handleReset}
             style={{
               padding: '10px 24px',
-              background: 'var(--primary)',
-              color: 'var(--white)',
+              background: 'var(--accent)',
+              color: 'var(--text-on-accent)',
               border: 'none',
               borderRadius: 8,
               fontSize: 14,

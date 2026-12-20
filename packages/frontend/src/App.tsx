@@ -4,6 +4,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ServerProvider, useServer } from './context/ServerContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { WebSocketProvider } from './context/WebSocketContext';
 import ChatPage from './pages/ChatPage';
 import DocsPage from './pages/DocsPage';
 import FeedbackPage from './pages/FeedbackPage';
@@ -36,6 +37,10 @@ function AppRoutes() {
   const { needsSelection } = useServer();
   if (needsSelection) return <ServerSelectPage />;
   return (
+    /* WebSocketProvider 提升到路由层：此前挂在 ChatPage 内部，去一趟设置页就把
+       长连接拆掉（回来靠全量预取补消息）。放在受保护路由之外也没问题——
+       provider 只在「有 token」时才建立连接。 */
+    <WebSocketProvider>
     <div className={styles.app}>
       <Routes>
         {/* 公开页面 */}
@@ -89,6 +94,7 @@ function AppRoutes() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </div>
+    </WebSocketProvider>
   );
 }
 

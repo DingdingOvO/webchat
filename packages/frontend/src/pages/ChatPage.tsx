@@ -18,7 +18,7 @@ import ThemeToggle from '../components/ThemeToggle';
 import { formatTime, toMillis } from '../components/time';
 import { apiFetch } from '../config/apiClient';
 import { useAuth } from '../context/AuthContext';
-import { useWs, WebSocketProvider } from '../context/WebSocketContext';
+import { useWs } from '../context/WebSocketContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import type { Contact, GroupDTO, MessageDTO, UserDTO } from '../types';
 import styles from './ChatPage.module.css';
@@ -28,13 +28,15 @@ import styles from './ChatPage.module.css';
 interface PendingRequest {
   id: number;
   fromUserId: number;
+  fromNickname?: string;
+  fromUsername?: string;
   status: string;
 }
 
 function ChatPageInner() {
   const navigate = useNavigate();
   const { auth, logout } = useAuth();
-  const { connected, subscribe, send: wsSend } = useWs();
+  const { connected, connectionEpoch, subscribe, send: wsSend } = useWs();
   const userId = auth?.userId ?? 0;
   const isMobile = useIsMobile();
 
@@ -55,10 +57,14 @@ function ChatPageInner() {
   const [showChat, setShowChat] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
   const [messageLoading, setMessageLoading] = useState(false);
-  /* 正在输入的会话键：由 typing 帧驱动，超时自动清除。 */
-  const [typingConv, setTypingConv] = useState<string | null>(null);
-  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /* 正在输入的会话键集合：由 typing 帧驱动，各自独立超时。
+     旧实现是单槽位 string——两个会话同时输入时互相覆盖，只显示最后那个。 */
+  const [typingConvs, setTypingConvs] = useState<Set<string>>(new Set());
+  const typingTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const lastTypingSent = useRef(0);
+  /* 搜索防抖：300ms 内的连续击键只发最后一次；过期请求用递增序号丢弃，避免旧响应覆盖新结果。 */
+  const searchDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchSeq = useRef(0);
 
   /* ---- load initial data ---- */
   useEffect(() => {
@@ -91,12 +97,37 @@ function ChatPageInner() {
     })();
   }, [auth, userId]);
 
+  /* ---- 挂载时从服务端回填未读徽标 ----
+     此前徽标是纯前端会话态，刷新页面即全丢，而服务端 Redis 里的计数仍在累积。 */
+  useEffect(() => {
+    if (!auth) return;
+    (async () => {
+      try {
+        const res = await apiFetch('/api/chat/unread', {
+          headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
+        });
+        if (!res.ok) return;
+        const counts: Record<string, number> = await res.json();
+        setUnreadMap((prev) => {
+          const n = new Map(prev);
+          for (const [key, count] of Object.entries(counts)) n.set(key, count);
+          return n;
+        });
+      } catch {
+        /* 回填失败不阻塞 */
+      }
+    })();
+  }, [auth]);
+
   /* ---- prefetch conversation list ----
      会话列表由「已加载消息」派生，但初始不会预取任何历史消息，
      导致进入应用后「消息」标签始终为空（联系人/群组明明存在）。
-     这里在拿到联系人与群组后，批量拉取各会话最近消息，填充列表。 */
+     这里在拿到联系人与群组后，批量拉取各会话最近消息，填充列表。
+     依赖用「会话键拼接串」而非 contacts 数组引用：presence 帧会不断替换 contacts 引用，
+     若依赖引用，任一好友上线/下线都会把全部会话历史重拉一遍（N 个请求的风暴）。 */
+  const contactKeys = contacts.map((c) => c.key).join('|');
   useEffect(() => {
-    if (!auth || contacts.length === 0) return;
+    if (!auth || contactKeys === '') return;
     let cancelled = false;
     (async () => {
       const results = await Promise.all(
@@ -137,7 +168,8 @@ function ChatPageInner() {
     return () => {
       cancelled = true;
     };
-  }, [auth, contacts]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖是稳定原语（键串），contacts 经闭包读取
+  }, [auth, contactKeys]);
 
   /* ---- load messages ---- */
   const loadMessages = useCallback(
@@ -193,6 +225,15 @@ function ChatPageInner() {
     }
   }, [activeConvKey, loadMessages, wsSend]);
 
+  /* ---- 断线重连后重拉当前会话 ----
+     断线窗口内服务端不会补推消息，若不主动重拉，窗口内的消息要等刷新/切会话才出现。 */
+  useEffect(() => {
+    if (connectionEpoch > 1 && activeConvKey) {
+      loadMessages(activeConvKey);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅在 epoch 变化时补偿
+  }, [connectionEpoch]);
+
   /* ---- WebSocket subscriptions ---- */
   useEffect(() => {
     const unsub1 = subscribe('message', (msg) => {
@@ -215,6 +256,10 @@ function ChatPageInner() {
             n.set(convKey, (n.get(convKey) || 0) + 1);
             return n;
           });
+        } else if (convKey === activeConvKey && data.senderId !== userId) {
+          /* 正在看着这个会话时收到新消息：立即发已读回执，服务端未读与对方状态保持同步。
+             此前 read 只在「切换会话」时发出，盯着屏幕聊天时未读数永远不更新。 */
+          wsSend({ type: 'read', conversationKey: convKey });
         }
       } catch (_err) {
         /* 忽略格式异常的消息 */
@@ -238,54 +283,80 @@ function ChatPageInner() {
     const unsub3 = subscribe('typing', (msg) => {
       const data = msg.data as { conversationKey: string; userId: number };
       if (!data || data.userId === userId || !data.conversationKey) return;
-      setTypingConv(data.conversationKey);
-      if (typingTimer.current) clearTimeout(typingTimer.current);
-      // 5 秒无新 typing 帧则自动清除提示（后端 Redis 键 TTL 为 10 秒，前端取一半更跟手）。
-      typingTimer.current = setTimeout(() => setTypingConv(null), 5000);
+      const conv = data.conversationKey;
+      setTypingConvs((prev) => {
+        const n = new Set(prev);
+        n.add(conv);
+        return n;
+      });
+      // 每个会话独立的 5 秒超时（后端 Redis 键 TTL 为 10 秒，前端取一半更跟手）。
+      const oldTimer = typingTimers.current.get(conv);
+      if (oldTimer) clearTimeout(oldTimer);
+      typingTimers.current.set(
+        conv,
+        setTimeout(() => {
+          setTypingConvs((prev) => {
+            const n = new Set(prev);
+            n.delete(conv);
+            return n;
+          });
+          typingTimers.current.delete(conv);
+        }, 5000),
+      );
     });
 
     return () => {
       unsub1();
       unsub2();
       unsub3();
-      if (typingTimer.current) clearTimeout(typingTimer.current);
+      typingTimers.current.forEach((t) => clearTimeout(t));
+      typingTimers.current.clear();
     };
-  }, [subscribe, activeConvKey, userId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- wsSend 稳定；activeConvKey 需要最新值而非重订阅
+  }, [subscribe, activeConvKey, userId, wsSend]);
 
   /* ---- actions ---- */
-  async function handleSearch(q: string) {
+  /* 搜索输入直接驱动请求会每键一发：300ms 防抖合并击键，过期响应按序号丢弃
+     （快速输入 ab→abc 时 ab 的迟到响应不得覆盖 abc 的结果）。 */
+  function handleSearch(q: string) {
     setSearchQuery(q);
     setSearchError('');
+    if (searchDebounce.current) clearTimeout(searchDebounce.current);
     if (!q.trim() || !auth) {
       setSearchResults([]);
       return;
     }
-    try {
-      const res = await apiFetch(`/api/users/search?q=${encodeURIComponent(q.trim())}`, {
-        headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
-      });
-      if (!res.ok) {
-        setSearchResults([]);
-        return;
+    searchDebounce.current = setTimeout(async () => {
+      const seq = ++searchSeq.current;
+      try {
+        const res = await apiFetch(`/api/users/search?q=${encodeURIComponent(q.trim())}`, {
+          headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
+        });
+        if (seq !== searchSeq.current) return; // 已有更新的输入，丢弃过期响应
+        if (!res.ok) {
+          setSearchResults([]);
+          return;
+        }
+        const data: UserDTO[] = await res.json();
+        if (seq !== searchSeq.current) return;
+        setSearchResults(data.filter((u) => u.id !== userId));
+      } catch {
+        if (seq === searchSeq.current) setSearchResults([]);
       }
-      const data: UserDTO[] = await res.json();
-      setSearchResults(data.filter((u) => u.id !== userId));
-    } catch {
-      setSearchResults([]);
-    }
+    }, 300);
   }
 
   async function addFriend(id: number) {
     if (!auth) return;
     try {
-      const res = await apiFetch('/api/users/friend-requests', {
+      const res = await apiFetch('/api/users/friend-request', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${auth.token}`,
           'X-Auth-Token': auth.token,
         },
-        body: JSON.stringify({ toUserId: id }),
+        body: JSON.stringify({ userId: id }),
       });
       if (res.ok) {
         setSearchResults((prev) => prev.filter((u) => u.id !== id));
@@ -335,7 +406,13 @@ function ChatPageInner() {
           .split(':')
           .map(Number)
           .find((id) => id !== userId)!;
-    wsSend({ type: isGroup ? 'group' : 'p2p', receiverId, content: trimmed });
+    /* 断线时 send 返回 false：保留输入内容并提示，而不是清空后无声丢失。 */
+    const sent = wsSend({ type: isGroup ? 'group' : 'p2p', receiverId, content: trimmed });
+    if (!sent) {
+      setSearchError('当前未连接服务器，消息未发送，已保留在输入框中');
+      setTimeout(() => setSearchError(''), 4000);
+      return;
+    }
     setInputText('');
   }
 
@@ -358,7 +435,8 @@ function ChatPageInner() {
   }
 
   const sortedFriends = useMemo(() => {
-    return [...friends].sort((a, b) => a.username.localeCompare(b.username));
+    /* 按显示名排序：用户看到的是 nickname，按 username 排序会让列表顺序与标签不符。 */
+    return [...friends].sort((a, b) => friendName(a).localeCompare(friendName(b)));
   }, [friends]);
 
   const friendName = (f: UserDTO) => f.nickname || f.username;
@@ -373,12 +451,23 @@ function ChatPageInner() {
       <aside className={`${styles.sidebar} ${isMobile && showChat ? styles.sidebarHidden : ''}`}>
         <div className={styles.sidebarHeader}>
           <div className={styles.meRow}>
-            <div className={styles.me} onClick={() => navigate('/app/settings')} role="button" tabIndex={0}>
+            <div
+              className={styles.me}
+              onClick={() => navigate('/app/settings')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  navigate('/app/settings');
+                }
+              }}
+              role="button"
+              tabIndex={0}
+            >
               <div className={styles.meAvatar}>{auth?.nickname?.charAt(0).toUpperCase() || 'U'}</div>
               <div className={styles.meText}>
                 <span className={styles.meName}>{auth?.nickname || auth?.username}</span>
                 <span className={`${styles.meStatus} ${!connected ? styles.meStatusOffline : ''}`}>
-                  {connected ? '在线' : '连接已断开'}
+                  {connected ? '在线' : connectionEpoch === 0 ? '连接中…' : '连接已断开'}
                 </span>
               </div>
             </div>
@@ -420,14 +509,18 @@ function ChatPageInner() {
           </div>
         </div>
 
-        {!connected && <div className={styles.offlineBar}>连接已断开，正在自动重连…</div>}
+        {!connected && (
+          <div className={styles.offlineBar}>
+            {connectionEpoch === 0 ? '正在连接服务器…' : '连接已断开，正在自动重连…'}
+          </div>
+        )}
 
         {pendingRequests.length > 0 && (
           <div className={styles.requests}>
             <div className={styles.requestsTitle}>{pendingRequests.length} 条好友请求</div>
             {pendingRequests.map((r) => (
               <div key={r.id} className={styles.requestRow}>
-                <span className={styles.requestName}>用户 #{r.fromUserId}</span>
+                <span className={styles.requestName}>{r.fromNickname || r.fromUsername || `用户 #${r.fromUserId}`}</span>
                 <button
                   className={styles.acceptBtn}
                   onClick={() => handleRequestAction(r.id, 'accept')}
@@ -600,7 +693,7 @@ function ChatPageInner() {
               <div className={styles.chatMeta}>
                 <div className={styles.chatName}>{activeContact.name}</div>
                 <div className={styles.chatSub}>
-                  {typingConv === activeConvKey ? (
+                  {activeConvKey && typingConvs.has(activeConvKey) ? (
                     <>
                       <span>正在输入</span>
                       <span className={styles.typingDots} aria-hidden="true">
@@ -684,11 +777,11 @@ function ChatPageInner() {
           friends={friends}
           onClose={() => setShowGroupModal(false)}
           onCreated={(g) => {
-            setGroups((prev) => {
-              const next = [...prev, g];
-              setContacts(buildContacts(friends, next, userId));
-              return next;
-            });
+            /* 先算 next 再分别 setState：setState 更新器必须保持纯函数，
+               在更新器里嵌套另一个 setState 会破坏 StrictMode 双调用语义。 */
+            const next = [...groups, g];
+            setGroups(next);
+            setContacts(buildContacts(friends, next, userId));
           }}
         />
       )}
@@ -698,12 +791,9 @@ function ChatPageInner() {
 
 /* ============ Outer ============ */
 
+/* WebSocketProvider 已提升到 App 路由层：聊天页卸载（如去设置页）不再拆除长连接。 */
 export default function ChatPage() {
   const { auth } = useAuth();
   if (!auth) return null;
-  return (
-    <WebSocketProvider>
-      <ChatPageInner />
-    </WebSocketProvider>
-  );
+  return <ChatPageInner />;
 }

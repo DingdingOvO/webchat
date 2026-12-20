@@ -139,8 +139,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
-  color: #fff;
+  /* 遮罩用带语义的 scrim 令牌：深浅两套主题下各自校准，不硬编码 rgba。 */
+  background: var(--scrim);
+  color: var(--text-on-accent);
   font-size: var(--t-xs);
   font-weight: 500;
   opacity: 0;
@@ -258,4 +259,21 @@
   .btn {
     width: 100%;
   }
+}
+
+/* 次级动作按钮：描边样式，与主题按钮区分层级。 */
+.actionBtn {
+  padding: var(--s-2) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--t-sm);
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease);
+}
+
+.actionBtn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }

@@ -65,7 +65,6 @@
   --bubble-other-text: var(--text);
 
   /* 渐变强调色：主按钮、发送按钮复用，与气泡呼应 */
-  --accent-gradient: linear-gradient(135deg, var(--accent-500), var(--accent-700));
 
   /* 头像色相轮转：8 组，浅底深字，保证 AA 以上对比度。
      用于让同一列头像彼此可区分，而不是糊成一片灰。 */
@@ -134,7 +133,6 @@
   --bubble-mine-shadow: 0 4px 16px rgba(0, 0, 0, 0.38);
   --bubble-other-bg: var(--surface-hover);
   --bubble-other-text: var(--text);
-  --accent-gradient: linear-gradient(135deg, var(--accent-500), var(--accent-700));
 
   /* 深色下改为「深底浅字」，色相保持一致以便跨主题识别同一个人 */
   --hue-0-bg: #1b2a48;

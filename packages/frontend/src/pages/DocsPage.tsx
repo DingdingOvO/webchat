@@ -35,6 +35,9 @@ function slugify(text: string): string {
 
 export default function DocsPage() {
   const [activeSection, setActiveSection] = useState('overview');
+  /* 当前激活的子章节（右侧「本页内容」与左侧侧栏共用），供高亮。
+     activeSection 始终保持 section 级 id——正文渲染取的就是它。 */
+  const [activeChild, setActiveChild] = useState<string | null>(null);
 
   // 创建带自定义 heading 渲染的 marked 实例
   const marked = useMemo(() => {
@@ -63,19 +66,26 @@ export default function DocsPage() {
     }
   }, [currentMd, marked]);
 
-  const scrollTo = (id: string) => {
-    setActiveSection(id);
-    // 等 React 渲染完再滚动
+  /* 点击子章节：正文保持在所属 section（此前把 activeSection 设成子 id，
+     mdMap 查不到 → 正文永久「加载中...」），滚动目标换成真实锚点（标题 slug）。 */
+  const scrollToChild = (section: Section, child: { id: string; title: string }) => {
+    setActiveSection(section.id);
+    setActiveChild(child.id);
+    const anchor = slugify(child.title);
     requestAnimationFrame(() => {
-      // 尝试找 anchor — 从 md 内容里找
-      const el = document.getElementById(id);
+      const el = document.getElementById(anchor);
       if (el) {
         el.scrollIntoView({ behavior: 'smooth' });
       } else {
-        // fallback: 滚动到顶部
         document.querySelector(`.${styles.content}`)?.scrollTo({ top: 0, behavior: 'smooth' });
       }
     });
+  };
+
+  const scrollToSection = (section: Section) => {
+    setActiveSection(section.id);
+    setActiveChild(null);
+    document.querySelector(`.${styles.content}`)?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
@@ -109,15 +119,26 @@ export default function DocsPage() {
           <nav className={styles.sidebarNav}>
             {config.sections.map((section: Section) => (
               <div key={section.id} className={styles.sidebarGroup}>
-                <span className={styles.sidebarGroupTitle}>{section.title}</span>
+                <a
+                  href={`#${section.id}`}
+                  className={styles.sidebarGroupTitle}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    scrollToSection(section);
+                  }}
+                >
+                  {section.title}
+                </a>
                 {section.children.map((child) => (
                   <a
                     key={child.id}
                     href={`#${child.id}`}
-                    className={`${styles.sidebarItem} ${activeSection === section.id ? styles.sidebarItemActive : ''}`}
+                    className={`${styles.sidebarItem} ${
+                      activeSection === section.id && activeChild === child.id ? styles.sidebarItemActive : ''
+                    }`}
                     onClick={(e) => {
                       e.preventDefault();
-                      scrollTo(child.id);
+                      scrollToChild(section, child);
                     }}
                   >
                     {child.title}
@@ -142,10 +163,13 @@ export default function DocsPage() {
                   <a
                     key={child.id}
                     href={`#${child.id}`}
-                    className={styles.onThisPageItem}
+                    className={`${styles.onThisPageItem} ${
+                      activeChild === child.id ? styles.onThisPageItemActive : ''
+                    }`}
                     onClick={(e) => {
                       e.preventDefault();
-                      scrollTo(child.id);
+                      const section = config.sections.find((s) => s.id === activeSection);
+                      if (section) scrollToChild(section, child);
                     }}
                   >
                     {child.title}
