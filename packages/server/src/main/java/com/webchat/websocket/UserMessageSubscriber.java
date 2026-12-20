@@ -51,9 +51,6 @@ public class UserMessageSubscriber implements MessageListener {
         }
         String rawUserId = channel.substring(CHANNEL_PREFIX.length());
         try {
-            if (LOG.isInfoEnabled()) {
-                LOG.info("用户频道投递: channel={}, body前80={}", LogSanitizer.safe(channel), body.length() > 80 ? body.substring(0, 80) : body);
-            }
             sessionManager.sendToUser(Long.parseLong(rawUserId), body);
         } catch (NumberFormatException ex) {
             // 频道名不是 user:<数字>，属于非预期频道，记录后忽略。
