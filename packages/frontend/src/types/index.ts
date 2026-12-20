@@ -22,6 +22,8 @@ export interface MessageDTO {
    * `toMillis()` / `formatTime()`（components/time.ts）做归一化。
    */
   createdAt: string;
+  /** 撤回标记：后端撤回后 content 已清空，前端渲染「已撤回」占位。 */
+  recalled?: boolean;
 }
 
 export interface GroupDTO {

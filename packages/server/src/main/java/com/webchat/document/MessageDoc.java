@@ -27,6 +27,9 @@ public class MessageDoc {
 
     private String content;
 
+    /** 撤回标记：true 时原文已清空，读取方渲染「已撤回」占位。旧文档无此字段 = 未撤回。 */
+    private Boolean recalled;
+
     @Indexed private Instant createdAt;
 
     public MessageDoc() {}
@@ -101,6 +104,14 @@ public class MessageDoc {
 
     public void setContent(String content) {
         this.content = content;
+    }
+
+    public Boolean getRecalled() {
+        return recalled;
+    }
+
+    public void setRecalled(Boolean recalled) {
+        this.recalled = recalled;
     }
 
     public Instant getCreatedAt() {

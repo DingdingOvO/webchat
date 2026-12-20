@@ -20,9 +20,9 @@
         <java.version>26</java.version>
         <jjwt.version>0.12.6</jjwt.version>
         <!-- Quality tool versions -->
-        <spotless.version>3.8.0</spotless.version>
+        <spotless.version>3.10.3</spotless.version>
         <google-java-format.version>1.35.0</google-java-format.version>
-        <spotbugs.version>4.10.2.0</spotbugs.version>
+        <spotbugs.version>4.10.4.1</spotbugs.version>
         <findsecbugs.version>1.14.0</findsecbugs.version>
         <!-- 0.8.12 无法读取 Java 26 的 class 文件（major version 69），必须升到 0.8.15 -->
         <jacoco.version>0.8.15</jacoco.version>
@@ -128,7 +128,7 @@
         <dependency>
             <groupId>com.github.spotbugs</groupId>
             <artifactId>spotbugs-annotations</artifactId>
-            <version>4.10.2</version>
+            <version>4.10.4</version>
             <scope>provided</scope>
         </dependency>
 
@@ -204,12 +204,12 @@
                     <dependency>
                         <groupId>net.sourceforge.pmd</groupId>
                         <artifactId>pmd-core</artifactId>
-                        <version>7.26.0</version>
+                        <version>7.28.0</version>
                     </dependency>
                     <dependency>
                         <groupId>net.sourceforge.pmd</groupId>
                         <artifactId>pmd-java</artifactId>
-                        <version>7.26.0</version>
+                        <version>7.28.0</version>
                     </dependency>
                 </dependencies>
                 <configuration>
