@@ -59,6 +59,9 @@ function ChatPageInner() {
   const [inputText, setInputText] = useState('');
   /* 图片上传中：composer 显示上传态，输入/发送冻结。 */
   const [imageUploading, setImageUploading] = useState(false);
+  /* 编辑中：进入编辑态（气泡变输入框）的消息 id */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
   const [showChat, setShowChat] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
   const [messageLoading, setMessageLoading] = useState(false);
@@ -72,6 +75,8 @@ function ChatPageInner() {
   const searchSeq = useRef(0);
   /* 图片选择 input（隐藏，点按钮触发） */
   const imageInputRef = useRef<HTMLInputElement>(null);
+  /* 文件选择 input（隐藏，点按钮触发） */
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   /* ---- load initial data ---- */
   useEffect(() => {
@@ -295,6 +300,42 @@ function ChatPageInner() {
       }
     });
 
+    const unsubRead = subscribe('message-read', (msg) => {
+      try {
+        const data = (msg as { data?: { userId: number; conversationKey: string } }).data;
+        if (!data || data.userId !== userId || !data.conversationKey) return;
+        /* 多端同步：自己另一端已读 → 本端徽标同步清零（事件来自 user: 自己频道） */
+        setUnreadMap((prev) => {
+          if (!prev.has(data.conversationKey)) return prev;
+          const n = new Map(prev);
+          n.delete(data.conversationKey);
+          return n;
+        });
+      } catch {
+        /* 忽略格式异常 */
+      }
+    });
+
+    const unsubEdit = subscribe('message-edited', (msg) => {
+      try {
+        const data = (msg as { data?: { id: string; conversationKey: string; content: string } }).data;
+        if (!data || !data.id || !data.conversationKey) return;
+        setConvMessages((prev) => {
+          const n = new Map(prev);
+          const list = n.get(data.conversationKey) || [];
+          n.set(
+            data.conversationKey,
+            list.map((m) =>
+              m.id === data.id ? { ...m, content: data.content, edited: true } : m,
+            ),
+          );
+          return n;
+        });
+      } catch {
+        /* 忽略格式异常 */
+      }
+    });
+
     const unsubRecall = subscribe('message-recalled', (msg) => {
       try {
         const data = (msg as { data?: { id: string; conversationKey: string } }).data;
@@ -354,6 +395,8 @@ function ChatPageInner() {
 
     return () => {
       unsub1();
+      unsubRead();
+      unsubEdit();
       unsubRecall();
       unsub2();
       unsub3();
@@ -440,6 +483,106 @@ function ChatPageInner() {
     } catch (_err) {
       /* 忽略 */
     }
+  }
+
+  /* ---- 发送文件消息：multipart 上传本体 → 元数据发 /messages/file ---- */
+  async function handleSendFile(file: File) {
+    if (!auth || !activeConvKey) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setSearchError('文件过大（2MB 以内）');
+      setTimeout(() => setSearchError(''), 4000);
+      return;
+    }
+    const isGroup = activeConvKey.startsWith('group:');
+    const receiverId = isGroup
+      ? parseInt(activeConvKey.replace('group:', ''), 10)
+      : activeConvKey.replace('p2p:', '').split(':').map(Number).find((id) => id !== userId)!;
+
+    setImageUploading(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const upRes = await apiFetch('/api/chat/files', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
+        body: form,
+      });
+      if (!upRes.ok) {
+        const data = await upRes.json().catch(() => ({}));
+        setSearchError(data.error || '文件上传失败');
+        setTimeout(() => setSearchError(''), 4000);
+        return;
+      }
+      const meta = (await upRes.json()) as { name: string; size: number; mime: string; storedName: string };
+      const msgRes = await apiFetch('/api/chat/messages/file', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${auth.token}`,
+          'X-Auth-Token': auth.token,
+        },
+        body: JSON.stringify({
+          receiverId,
+          type: isGroup ? 'group' : 'p2p',
+          content: JSON.stringify({
+            kind: 'file',
+            name: meta.name,
+            size: meta.size,
+            mime: meta.mime,
+            storedName: meta.storedName,
+          }),
+        }),
+      });
+      if (!msgRes.ok) {
+        const data = await msgRes.json().catch(() => ({}));
+        setSearchError(data.error || '文件消息发送失败');
+        setTimeout(() => setSearchError(''), 4000);
+      }
+    } catch {
+      setSearchError('网络错误，文件未发送');
+      setTimeout(() => setSearchError(''), 4000);
+    } finally {
+      setImageUploading(false);
+    }
+  }
+
+  /* ---- 编辑消息（HTTP PUT；与撤回同窗口，归属由后端校验） ---- */
+  async function handleEditSave(messageId: string) {
+    if (!auth) return;
+    const trimmed = editingText.trim();
+    if (!trimmed) {
+      setSearchError('编辑内容不能为空');
+      setTimeout(() => setSearchError(''), 3000);
+      return;
+    }
+    try {
+      const res = await apiFetch(`/api/chat/messages/${encodeURIComponent(messageId)}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${auth.token}`,
+          'X-Auth-Token': auth.token,
+        },
+        body: JSON.stringify({ content: trimmed }),
+      });
+      if (res.ok) {
+        setEditingId(null);
+        // message-edited 事件会经推送总线回来，本地列表自动更新
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setSearchError(data.error || '编辑失败');
+        setTimeout(() => setSearchError(''), 4000);
+      }
+    } catch {
+      setSearchError('网络错误，编辑未保存');
+      setTimeout(() => setSearchError(''), 4000);
+    }
+  }
+
+  function startEdit(m: { id: string | null; content: string }) {
+    if (!m.id) return;
+    setEditingId(m.id);
+    setEditingText(m.content);
   }
 
   /* ---- 撤回消息（HTTP DELETE；窗口与归属由后端校验） ---- */
@@ -918,11 +1061,45 @@ function ChatPageInner() {
                     userId={userId}
                     contactType={activeContact.type}
                     onRecall={handleRecall}
+                    onEdit={(m) => startEdit(m)}
                   />
                 )}
               </div>
             </div>
 
+            {editingId && (
+              <div className={styles.editingBar}>
+                <span className={styles.editingLabel}>正在编辑</span>
+                <input
+                  className={styles.editingInput}
+                  value={editingText}
+                  onChange={(e) => setEditingText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleEditSave(editingId);
+                    }
+                    if (e.key === 'Escape') setEditingId(null);
+                  }}
+                  aria-label="编辑内容"
+                />
+                <button
+                  type="button"
+                  className={styles.editingSave}
+                  onClick={() => handleEditSave(editingId)}
+                  disabled={!editingText.trim()}
+                >
+                  保存
+                </button>
+                <button
+                  type="button"
+                  className={styles.editingCancel}
+                  onClick={() => setEditingId(null)}
+                >
+                  取消
+                </button>
+              </div>
+            )}
             <div className={styles.composer}>
               <div className={styles.composerInner}>
                 <input
@@ -936,6 +1113,16 @@ function ChatPageInner() {
                     if (file) handleSendImage(file);
                   }}
                 />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className={styles.imageInput}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) handleSendFile(file);
+                  }}
+                />
                 <button
                   type="button"
                   className={styles.imageBtn}
@@ -945,6 +1132,16 @@ function ChatPageInner() {
                   aria-label="发送图片"
                 >
                   <ImageIcon size={18} />
+                </button>
+                <button
+                  type="button"
+                  className={styles.imageBtn}
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={imageUploading}
+                  title="发送文件"
+                  aria-label="发送文件"
+                >
+                  <span style={{ fontSize: 15, lineHeight: '34px' }}>📎</span>
                 </button>
                 <input
                   className={styles.composerField}

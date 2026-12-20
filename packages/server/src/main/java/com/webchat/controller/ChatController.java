@@ -2,6 +2,8 @@ package com.webchat.controller;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.webchat.dto.EditMessageRequest;
+import com.webchat.dto.FileMessageRequest;
 import com.webchat.dto.ImageMessageRequest;
 import com.webchat.dto.MessageDTO;
 import com.webchat.kvstore.StateStore;
@@ -102,6 +104,99 @@ public class ChatController {
         User me = authentication.authenticate(xAuth, auth);
         chatService.recallMessage(id, me.getId());
         return org.springframework.http.ResponseEntity.ok(Map.of("ok", true));
+    }
+
+    /** 文件本体存储目录（docker 卷挂载点；文件名 UUID 防路径穿越）。 */
+    private static final String FILE_DIR =
+            java.nio.file.Paths.get(System.getProperty("user.dir"), "data", "files").toString();
+
+    /**
+     * 上传文件本体（multipart）→ 返回元数据（kind/name/size/mime/storedName）。
+     * 前端拿到元数据后再调 /messages/file 发「文件消息」——本体与消息分离，
+     * 消息 content 保持轻量（历史读取不需要拉文件流）。
+     */
+    @org.springframework.web.bind.annotation.PostMapping("/files")
+    public Map<String, Object> uploadFile(
+            @org.springframework.web.bind.annotation.RequestParam("file")
+                    org.springframework.web.multipart.MultipartFile file,
+            @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
+                    String xAuth,
+            @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
+                    String auth) throws java.io.IOException {
+        authentication.authenticate(xAuth, auth);
+        if (file.getSize() > 2 * 1024 * 1024) {
+            throw new com.webchat.util.BusinessException("文件过大（上限 2MB）");
+        }
+        String original = file.getOriginalFilename() == null ? "file" : file.getOriginalFilename();
+        String safe = original.replaceAll("[^\\w.\\-一-鿿]", "_");
+        String storedName = java.util.UUID.randomUUID() + "-" + safe;
+        java.nio.file.Path dir = java.nio.file.Paths.get(FILE_DIR);
+        java.nio.file.Files.createDirectories(dir);
+        java.nio.file.Path target = dir.resolve(storedName).normalize();
+        if (!target.startsWith(dir)) {
+            throw new com.webchat.util.BusinessException("文件名非法");
+        }
+        file.transferTo(target);
+        return Map.of(
+                "kind", "file",
+                "name", original,
+                "size", file.getSize(),
+                "mime",
+                file.getContentType() == null ? "application/octet-stream" : file.getContentType(),
+                "storedName", storedName);
+    }
+
+    /** 下载文件本体：storedName 是 UUID 前缀（不可枚举，防路径穿越与直链遍历）。 */
+    @org.springframework.web.bind.annotation.GetMapping("/files/{storedName}")
+    public org.springframework.http.ResponseEntity<byte[]> downloadFile(
+            @org.springframework.web.bind.annotation.PathVariable String storedName,
+            @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
+                    String xAuth,
+            @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
+                    String auth) throws java.io.IOException {
+        authentication.authenticate(xAuth, auth);
+        if (!storedName.matches("[0-9a-f-]{36}-[\\w.一-鿿-]+")) {
+            throw new com.webchat.util.BusinessException("文件名非法");
+        }
+        java.nio.file.Path dir = java.nio.file.Paths.get(FILE_DIR);
+        java.nio.file.Path target = dir.resolve(storedName).normalize();
+        if (!target.startsWith(dir) || !java.nio.file.Files.isRegularFile(target)) {
+            throw new com.webchat.util.BusinessException("文件不存在");
+        }
+        byte[] bytes = java.nio.file.Files.readAllBytes(target);
+        return org.springframework.http.ResponseEntity.ok()
+                .header(
+                        "Content-Disposition",
+                        "attachment; filename=\"" + storedName + "\"")
+                .body(bytes);
+    }
+
+    /** 发送文件消息（content 为元数据 JSON；事件与图片共用 message 通道）。 */
+    @PostMapping("/messages/file")
+    public MessageDTO sendFileMessage(
+            @jakarta.validation.Valid @RequestBody FileMessageRequest body,
+            @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
+                    String xAuth,
+            @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
+                    String auth) {
+        User me = authentication.authenticate(xAuth, auth);
+        MessageDTO dto =
+                chatService.sendMessageFile(me.getId(), body.receiverId(), body.type(), body.content());
+        broadcastImageMessage(dto);
+        return dto;
+    }
+
+    /** 编辑消息：仅发送者本人、2 分钟窗口（窗口与越权由 service 校验）。 */
+    @org.springframework.web.bind.annotation.PutMapping("/messages/{id}")
+    public MessageDTO editMessage(
+            @org.springframework.web.bind.annotation.PathVariable String id,
+            @jakarta.validation.Valid @RequestBody EditMessageRequest body,
+            @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
+                    String xAuth,
+            @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
+                    String auth) {
+        User me = authentication.authenticate(xAuth, auth);
+        return chatService.editMessage(id, me.getId(), body.content());
     }
 
     /** 未读数回填：前端刷新页面后从服务端恢复徽标（此前徽标是纯前端会话态，刷新即丢）。 */

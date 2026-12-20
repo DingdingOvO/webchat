@@ -66,21 +66,29 @@ public class WebSocketSessionManager {
             value = "CRLF_INJECTION_LOGS",
             justification = "异常消息已经 LogSanitizer.safe() 转义后再写入日志")
     public void sendToUser(Long userId, String message) {
-        WebSocketSession session = getSession(userId);
-        if (session == null || !session.isOpen()) {
+        /* 投递该用户的全部在线会话（多端：手机 + 电脑同时收）。
+        此前只投第一个 open 会话——同用户第二个端的推送静默丢失，
+        表现为「电脑收到、手机没收到」。 */
+        Map<String, WebSocketSession> userSessions = sessions.get(userId);
+        if (userSessions == null || userSessions.isEmpty()) {
             return;
         }
-        try {
-            session.sendMessage(new TextMessage(message));
-        } catch (Exception ex) {
-            // 不能静默吞掉：推送失败意味着该用户收不到这条消息。
-            // 至少留下日志，否则线上表现为「消息偶尔丢失」且无迹可查。
-            if (LOG.isWarnEnabled()) {
-                LOG.warn(
-                        "推送消息失败: userId={}, sessionId={}, 原因={}",
-                        userId,
-                        session.getId(),
-                        LogSanitizer.safe(ex.getMessage()));
+        TextMessage text = new TextMessage(message);
+        for (WebSocketSession session : userSessions.values()) {
+            if (session == null || !session.isOpen()) {
+                continue;
+            }
+            try {
+                session.sendMessage(text);
+            } catch (Exception ex) {
+                // 不能静默吞掉：推送失败意味着该用户（该端）收不到这条消息。
+                if (LOG.isWarnEnabled()) {
+                    LOG.warn(
+                            "推送消息失败: userId={}, sessionId={}, 原因={}",
+                            userId,
+                            LogSanitizer.safe(session.getId()),
+                            LogSanitizer.safe(ex.getMessage()));
+                }
             }
         }
     }

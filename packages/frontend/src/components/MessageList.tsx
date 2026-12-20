@@ -12,6 +12,8 @@ interface Props {
   emptyIcon?: boolean;
   /** 撤回自己刚发出的消息（service 校验 2 分钟窗口）。 */
   onRecall?: (messageId: string) => void;
+  /** 编辑自己刚发出的消息（与撤回同窗口）。 */
+  onEdit?: (message: MessageDTO) => void;
 }
 
 /** 相邻消息间隔超过 5 分钟，视为新一轮，重新显示分组头与时间戳 */
@@ -20,6 +22,57 @@ const GROUP_GAP_MS = 5 * 60 * 1000;
 /** 图片消息判定（与后端 ChatService.isImageContent 同口径）：data:image/ 前缀。 */
 function isImageContent(content: string | undefined | null): boolean {
   return typeof content === 'string' && content.startsWith('data:image/');
+}
+
+/** 文件消息判定（与后端同口径）：JSON 且 kind=file（键序无关）。 */
+function isFileContent(content: string | undefined | null): boolean {
+  if (typeof content !== 'string' || !content.trim().startsWith('{')) return false;
+  try {
+    const parsed = JSON.parse(content) as { kind?: string };
+    return parsed.kind === 'file';
+  } catch {
+    return false;
+  }
+}
+
+interface FileMeta {
+  name: string;
+  size: number;
+  mime?: string;
+  storedName?: string;
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** 文件卡：名称 + 大小 + 下载按钮（带 token 的鉴权下载走 apiFetch + blob）。 */
+function FileCard({ content }: { content: string }) {
+  let meta: FileMeta | null = null;
+  try {
+    meta = JSON.parse(content) as FileMeta;
+  } catch {
+    meta = null;
+  }
+  if (!meta || !meta.name || typeof meta.size !== 'number') {
+    return <span className={styles.recalledText}>[文件]</span>;
+  }
+  return (
+    <a
+      className={styles.fileCard}
+      href={meta.storedName ? `/api/chat/files/${encodeURIComponent(meta.storedName)}` : undefined}
+      download={meta.name}
+      title={`下载 ${meta.name}`}
+    >
+      <span className={styles.fileIcon}>📎</span>
+      <span className={styles.fileMeta}>
+        <span className={styles.fileName}>{meta.name}</span>
+        <span className={styles.fileSize}>{formatSize(meta.size)}</span>
+      </span>
+    </a>
+  );
 }
 
 /** 撤回窗口（与后端 RECALL_WINDOW 一致）：2 分钟内的自己消息显示撤回按钮。 */
@@ -77,7 +130,7 @@ function buildGroups(messages: MessageDTO[], userId: number, contactType: 'p2p' 
   return groups;
 }
 
-function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall }: Props) {
+function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall, onEdit }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => buildGroups(messages, userId, contactType), [messages, userId, contactType]);
 
@@ -120,6 +173,8 @@ function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall }
               >
                 {m.recalled ? (
                   <span className={styles.recalledText}>消息已撤回</span>
+                ) : isFileContent(m.content) ? (
+                  <FileCard content={m.content} />
                 ) : isImageContent(m.content) ? (
                   <img
                     className={styles.msgImage}
@@ -132,19 +187,37 @@ function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall }
                     }}
                   />
                 ) : (
-                  m.content
+                  <>
+                    {m.content}
+                    {m.edited && <sup className={styles.editedMark}>已编辑</sup>}
+                  </>
                 )}
-                {/* 自己的消息且在窗口内：显示撤回按钮 */}
-                {m.recalled !== true && g.isMe && onRecall && m.id && withinRecallWindow(m) && (
-                  <button
-                    type="button"
-                    className={styles.recallBtn}
-                    onClick={() => m.id && onRecall(m.id)}
-                    aria-label="撤回消息"
-                    title="撤回（2 分钟内）"
-                  >
-                    撤回
-                  </button>
+                {/* 自己的消息且在窗口内：撤回 + 编辑双入口 */}
+                {m.recalled !== true && g.isMe && m.id && withinRecallWindow(m) && (
+                  <span className={styles.msgActions}>
+                    {onEdit && (
+                      <button
+                        type="button"
+                        className={styles.recallBtn}
+                        onClick={() => m.id && onEdit(m)}
+                        aria-label="编辑消息"
+                        title="编辑（2 分钟内）"
+                      >
+                        编辑
+                      </button>
+                    )}
+                    {onRecall && (
+                      <button
+                        type="button"
+                        className={styles.recallBtn}
+                        onClick={() => m.id && onRecall(m.id)}
+                        aria-label="撤回消息"
+                        title="撤回（2 分钟内）"
+                      >
+                        撤回
+                      </button>
+                    )}
+                  </span>
                 )}
               </div>
             ))}

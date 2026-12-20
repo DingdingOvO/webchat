@@ -24,6 +24,8 @@ export interface MessageDTO {
   createdAt: string;
   /** 撤回标记：后端撤回后 content 已清空，前端渲染「已撤回」占位。 */
   recalled?: boolean;
+  /** 编辑标记：content 为编辑后版本，渲染「已编辑」角标。 */
+  edited?: boolean;
 }
 
 export interface GroupDTO {

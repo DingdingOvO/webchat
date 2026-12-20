@@ -30,6 +30,9 @@ public class MessageDoc {
     /** 撤回标记：true 时原文已清空，读取方渲染「已撤回」占位。旧文档无此字段 = 未撤回。 */
     private Boolean recalled;
 
+    /** 编辑标记：true 时 content 为编辑后版本，读取方渲染「已编辑」角标。 */
+    private Boolean edited;
+
     @Indexed private Instant createdAt;
 
     public MessageDoc() {}
@@ -112,6 +115,14 @@ public class MessageDoc {
 
     public void setRecalled(Boolean recalled) {
         this.recalled = recalled;
+    }
+
+    public Boolean getEdited() {
+        return edited;
+    }
+
+    public void setEdited(Boolean edited) {
+        this.edited = edited;
     }
 
     public Instant getCreatedAt() {

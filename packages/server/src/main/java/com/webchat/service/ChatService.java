@@ -97,6 +97,70 @@ public class ChatService {
         return content != null && content.startsWith(IMAGE_PREFIX);
     }
 
+    /** 文件消息 content：元数据 JSON（kind/name/size/mime），本体经 HTTP 上传。
+     * 判定用解析而非前缀——JSON 键序不保证（requests/Docker 不同实现顺序不同）。 */
+    private static final String FILE_KIND = "file";
+
+    /** 文件大小上限：2MB（base64 之外的真实文件本体由 HTTP 分开传输）。 */
+    private static final long FILE_MAX_BYTES = 2 * 1024 * 1024;
+
+    /**
+     * 发送文件消息：content 为元数据 JSON（文件本体走 HTTP 上传另存）。
+     * 元数据必须是合法 JSON 且含 name/size（防任意字符串借道 file 通道）。
+     */
+    public MessageDTO sendMessageFile(Long senderId, Long receiverId, String type, String content) {
+        if (!isFileContent(content)) {
+            throw new BusinessException("文件消息必须是元数据 JSON（kind=file）");
+        }
+        Long size = readFileField(content, "size");
+        String name = readFileText(content, "name");
+        if (name == null || name.isBlank() || size == null) {
+            throw new BusinessException("文件消息元数据必须含 name 与 size");
+        }
+        if (size > FILE_MAX_BYTES) {
+            throw new BusinessException("文件过大（上限 2MB）");
+        }
+        String protoType = switch (type == null ? "" : type.toLowerCase()) {
+            case "group" -> GROUP;
+            default -> P2P;
+        };
+        // 元数据 JSON 长度很短，直接复用 sendMessage（内容上限对其不构成约束）
+        return sendMessage(senderId, receiverId, protoType, content);
+    }
+
+    /** 会话里的文件消息渲染口径：JSON 且 kind=file（键序无关）。 */
+    public static boolean isFileContent(String content) {
+        if (content == null || !content.trim().startsWith("{")) {
+            return false;
+        }
+        try {
+            var node = new ObjectMapper().readTree(content);
+            return node.has("kind") && FILE_KIND.equals(node.get("kind").asText());
+        } catch (java.io.IOException ex) {
+            return false;
+        }
+    }
+
+    private static Long readFileField(String json, String field) {
+        try {
+            var node = new ObjectMapper().readTree(json);
+            var value = node.get(field);
+            return value != null && value.canConvertToLong() ? value.longValue() : null;
+        } catch (java.io.IOException ex) {
+            throw new BusinessException("文件消息元数据非法");
+        }
+    }
+
+    private static String readFileText(String json, String field) {
+        try {
+            var node = new ObjectMapper().readTree(json);
+            var value = node.get(field);
+            return value != null && value.isTextual() ? value.textValue() : null;
+        } catch (java.io.IOException ex) {
+            throw new BusinessException("文件消息元数据非法");
+        }
+    }
+
     /** 撤回时间窗口：2 分钟内可反悔，之后「撤回」就变成「编辑历史」了。 */
     private static final java.time.Duration RECALL_WINDOW = java.time.Duration.ofMinutes(2);
 
@@ -130,16 +194,85 @@ public class ChatService {
                                     "message-recalled",
                                     "data",
                                     Map.of("id", messageId, "conversationKey", doc.getConversationKey())));
-            if (GROUP.equals(doc.getType())) {
-                stateStore.publish("group:" + doc.getReceiverId(), json);
-            } else {
-                stateStore.publish("user:" + doc.getReceiverId(), json);
-                stateStore.publish("user:" + doc.getSenderId(), json);
-            }
+            publishToConversation(doc, json);
         } catch (JsonProcessingException ex) {
             // 撤回已落库，仅事件推送失败：留 ERROR（表现为「对方要刷新才看到已撤回」）。
             LOG.error("撤回事件推送失败: id={}", messageId, ex);
         }
+    }
+
+    /**
+     * 编辑消息：与撤回同构（仅发送者本人、2 分钟窗口），区别是保留消息存在的语义。
+     * 编辑事件走推送总线（message-edited），双方实时看到新内容 + 「已编辑」标记。
+     */
+    public MessageDTO editMessage(String messageId, Long currentUserId, String newContent) {
+        if (newContent == null || newContent.isBlank()) {
+            throw new BusinessException("编辑内容不能为空（删除请走撤回）");
+        }
+        if (newContent.length() > CONTENT_MAX_LENGTH && !isImageContent(newContent)) {
+            throw new BusinessException("消息内容过长（上限 4000 字符）");
+        }
+        MessageDoc doc =
+                msgRepo.findById(messageId)
+                        .orElseThrow(() -> new BusinessException("消息不存在"));
+        if (Boolean.TRUE.equals(doc.getRecalled())) {
+            throw new BusinessException("消息已撤回，无法编辑");
+        }
+        if (!doc.getSenderId().equals(currentUserId)) {
+            throw new ForbiddenException("只能编辑自己的消息");
+        }
+        if (doc.getCreatedAt() == null
+                || doc.getCreatedAt().isBefore(Instant.now().minus(RECALL_WINDOW))) {
+            throw new BusinessException("超过 2 分钟，无法编辑");
+        }
+        doc.setContent(newContent);
+        doc.setEdited(true);
+        doc = msgRepo.save(doc);
+
+        MessageDTO dto = toDTO(doc);
+        try {
+            String json =
+                    mapper.writeValueAsString(
+                            java.util.Map.of(
+                                    "action",
+                                    "message-edited",
+                                    "data",
+                                    java.util.Map.of(
+                                            "id",
+                                            messageId,
+                                            "conversationKey",
+                                            doc.getConversationKey(),
+                                            "content",
+                                            newContent)));
+            publishToConversation(doc, json);
+        } catch (JsonProcessingException ex) {
+            // 编辑已落库，仅事件推送失败：留 ERROR（表现为「对方要刷新才看到新内容」）。
+            LOG.error("编辑事件推送失败: id={}", messageId, ex);
+        }
+        return dto;
+    }
+
+    /** 按会话类型把事件发到正确频道（撤回/编辑共用）。 */
+    private void publishToConversation(MessageDoc doc, String json) {
+        if (GROUP.equals(doc.getType())) {
+            stateStore.publish("group:" + doc.getReceiverId(), json);
+        } else {
+            stateStore.publish("user:" + doc.getReceiverId(), json);
+            stateStore.publish("user:" + doc.getSenderId(), json);
+        }
+    }
+
+    private MessageDTO toDTO(MessageDoc doc) {
+        return new MessageDTO(
+                doc.getId(),
+                doc.getSenderId(),
+                doc.getSenderName(),
+                doc.getReceiverId(),
+                doc.getType(),
+                doc.getContent(),
+                doc.getCreatedAt(),
+                doc.getRecalled(),
+                doc.getEdited());
     }
 
     public MessageDTO sendMessage(Long senderId, Long receiverId, String type, String content) {
@@ -161,16 +294,7 @@ public class ChatService {
                 new MessageDoc(senderId, sender.getNickname(), receiverId, convKey, type, content);
         doc = msgRepo.save(doc);
 
-        MessageDTO dto =
-                new MessageDTO(
-                        doc.getId(),
-                        senderId,
-                        sender.getNickname(),
-                        receiverId,
-                        type,
-                        content,
-                        doc.getCreatedAt(),
-                        null);
+        MessageDTO dto = toDTO(doc);
 
         try {
             stateStore.pushHotMessage(convKey, mapper.writeValueAsString(dto));
@@ -277,7 +401,8 @@ public class ChatService {
                                                         d.getType(),
                                                         d.getContent(),
                                                         d.getCreatedAt(),
-                                                        d.getRecalled()),
+                                                        d.getRecalled(),
+                                                        d.getEdited()),
                                         (a, b) -> a,
                                         LinkedHashMap::new));
 

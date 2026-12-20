@@ -1099,16 +1099,12 @@
 /* 气泡内图片消息：圆角贴气泡，限宽不撑破布局，加载骨架底色 */
 .msgImage {
   display: block;
-  max-width: min(320px, 60cqw);
+  /* 320px 上限 + 气泡组 max-width 68% 的双重约束（容器查询曾使组宽坍缩为 0，弃用） */
+  max-width: min(320px, 100%);
   max-height: 240px;
   border-radius: var(--r-sm);
   object-fit: contain;
   background: var(--surface-sunken);
-}
-
-/* msgGroup 需要成为 max-width 的 cqw 容器（兼容回退 max-width 由外层限制） */
-.msgGroup {
-  container-type: inline-size;
 }
 
 /* 会话列表「[图片]」预览与气泡 word-break（超长 URL 不撑破布局） */
@@ -1188,11 +1184,8 @@
   font-size: var(--t-sm);
 }
 
-/* 撤回按钮：绝对定位在气泡右上角（不改变文本流的可见性与布局） */
+/* 撤回/编辑按钮：组内描边小钮（低调——改口是低频动作） */
 .recallBtn {
-  position: absolute;
-  top: -10px;
-  right: -8px;
   padding: 1px var(--s-2);
   border: 1px solid transparent;
   border-radius: var(--r-xs);
@@ -1212,3 +1205,130 @@
 }
 
 
+
+/* ===================== 消息编辑 ===================== */
+
+/* 已编辑角标：内容尾部小字上标（诚实呈现「这是改过的」） */
+.editedMark {
+  margin-left: var(--s-1);
+  font-size: var(--t-xs);
+  color: var(--text-tertiary);
+  font-weight: normal;
+}
+
+/* 撤回/编辑双按钮组（绝对定位挂气泡右上角） */
+.msgActions {
+  position: absolute;
+  top: -10px;
+  right: -8px;
+  display: flex;
+  gap: 2px;
+}
+
+/* ===================== 编辑态 ===================== */
+
+/* 编辑条：composer 上方，青绿描边指示「正在改口」 */
+.editingBar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-md);
+  background: var(--accent-subtle);
+  margin: 0 auto var(--s-2);
+  max-width: var(--w-content);
+}
+
+.editingLabel {
+  color: var(--accent-text);
+  font-size: var(--t-xs);
+  flex-shrink: 0;
+}
+
+.editingInput {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  padding: var(--s-1) var(--s-2);
+  font-size: var(--t-sm);
+}
+
+.editingSave {
+  padding: var(--s-1) var(--s-3);
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font-size: var(--t-xs);
+  cursor: pointer;
+}
+
+.editingSave:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.editingCancel {
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--t-xs);
+  cursor: pointer;
+}
+
+.editingCancel:hover {
+  color: var(--text);
+}
+
+/* ===================== 文件消息卡 ===================== */
+
+/* 文件卡：描边行卡（图标 + 名称/大小两行），点击下载 */
+.fileCard {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 180px;
+  max-width: 260px;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease);
+}
+
+.fileCard:hover {
+  border-color: var(--accent);
+}
+
+.fileIcon {
+  font-size: var(--t-lg);
+  flex-shrink: 0;
+}
+
+.fileMeta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fileName {
+  color: var(--text);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileSize {
+  color: var(--text-tertiary);
+  font-size: var(--t-xs);
+}
