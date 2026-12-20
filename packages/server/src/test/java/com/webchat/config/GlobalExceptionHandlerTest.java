@@ -63,4 +63,87 @@ class GlobalExceptionHandlerTest {
                 .as("修复 404 的同时不能把真正的服务端错误也变成 404")
                 .isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
     }
+
+    @Test
+    @DisplayName("未预期 RuntimeException → 500 + 通用文案，不泄漏内部异常消息")
+    void runtimeExceptionIs500WithGenericMessage() {
+        // 模拟 DB 约束冲突：异常消息含 SQL 片段，绝不能原样回传给客户端
+        RuntimeException dbError =
+                new RuntimeException("Data too long for column 'avatar' SQL was: INSERT INTO ...");
+
+        ResponseEntity<?> res = handler.handleRuntime(dbError);
+
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+        assertThat(String.valueOf(res.getBody()))
+                .contains("服务器内部错误")
+                .doesNotContain("Data too long")
+                .doesNotContain("INSERT INTO");
+    }
+
+    @Test
+    @DisplayName("401 由类型化异常决定，不靠异常消息字符串嗅探")
+    void unauthorizedRoutingIsTypeBased() {
+        // 消息里碰巧含「未授权」的普通 RuntimeException 也走 500，不伪装成 401
+        RuntimeException misleading = new RuntimeException("用户说未授权但其实数据库挂了");
+
+        ResponseEntity<?> res = handler.handleRuntime(misleading);
+
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    @Test
+    @DisplayName("非法参数异常按 400 对待")
+    void illegalArgumentMapsTo400() {
+        ResponseEntity<?> res = handler.handleIllegalArgument(new IllegalArgumentException("bad"));
+
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("请求体不可读按 400 对待（不是 500）")
+    void unreadableBodyMapsTo400() {
+        ResponseEntity<?> res =
+                handler.handleUnreadable(mockHttpMessageNotReadable());
+
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("路径参数类型错误按 400 对待")
+    void typeMismatchMapsTo400() {
+        ResponseEntity<?> res =
+                handler.handleTypeMismatch(mockTypeMismatch());
+
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("限流异常返回 429")
+    void rateLimitMapsTo429() {
+        ResponseEntity<?> res =
+                handler.handleRateLimit(new com.webchat.util.RateLimitException("尝试过于频繁"));
+
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    @Test
+    @DisplayName("越权异常返回 403")
+    void forbiddenMapsTo403() {
+        ResponseEntity<?> res =
+                handler.handleForbidden(new com.webchat.util.ForbiddenException("无权访问"));
+
+        assertThat(res.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    private static org.springframework.http.converter.HttpMessageNotReadableException
+            mockHttpMessageNotReadable() {
+        return new org.springframework.http.converter.HttpMessageNotReadableException(
+                "bad json", (org.springframework.http.HttpInputMessage) null);
+    }
+
+    private static org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
+            mockTypeMismatch() {
+        return new org.springframework.web.method.annotation.MethodArgumentTypeMismatchException(
+                "abc", String.class, "id", null, null);
+    }
 }

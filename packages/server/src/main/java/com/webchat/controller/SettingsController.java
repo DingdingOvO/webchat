@@ -19,8 +19,14 @@ public class SettingsController {
     /** 用户名最短长度。 */
     private static final int USERNAME_MIN_LENGTH = 3;
 
+    /** 用户名最长长度：与注册口径一致（User.username 列宽 VARCHAR(50)）。 */
+    private static final int USERNAME_MAX_LENGTH = 50;
+
     /** 密码最短长度。 */
     private static final int PASSWORD_MIN_LENGTH = 4;
+
+    /** 密码最长长度：BCrypt 只取前 72 字节，且与注册口径一致。 */
+    private static final int PASSWORD_MAX_LENGTH = 100;
 
     /**
      * 头像字段上限（字符数）。
@@ -38,14 +44,17 @@ public class SettingsController {
     private final UserRepository userRepo;
     private final BCryptPasswordEncoder encoder;
     private final AuthenticationSupport authentication;
+    private final com.webchat.kvstore.StateStore stateStore;
 
     public SettingsController(
             UserRepository userRepo,
             BCryptPasswordEncoder encoder,
-            AuthenticationSupport authentication) {
+            AuthenticationSupport authentication,
+            com.webchat.kvstore.StateStore stateStore) {
         this.userRepo = userRepo;
         this.encoder = encoder;
         this.authentication = authentication;
+        this.stateStore = stateStore;
     }
 
     @PutMapping("/profile/username")
@@ -59,8 +68,10 @@ public class SettingsController {
         String newUsername = body.get("username");
         if (newUsername == null
                 || newUsername.isBlank()
-                || newUsername.length() < USERNAME_MIN_LENGTH) {
-            return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, "用户名至少 3 个字符"));
+                || newUsername.length() < USERNAME_MIN_LENGTH
+                || newUsername.length() > USERNAME_MAX_LENGTH) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of(FIELD_ERROR, "用户名长度须在 3-50 个字符"));
         }
         if (!newUsername.equals(me.getUsername()) && userRepo.existsByUsername(newUsername)) {
             return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, "用户名已被使用"));
@@ -81,6 +92,10 @@ public class SettingsController {
         String avatar = body.get("avatar");
         if (avatar == null || avatar.isBlank()) {
             return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, "请选择图片"));
+        }
+        if (!avatar.startsWith("data:image/")) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of(FIELD_ERROR, "头像必须是 base64 图片（data:image/*）"));
         }
         if (avatar.length() > AVATAR_MAX_LENGTH) {
             return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, "图片过大，请压缩后上传"));
@@ -109,14 +124,18 @@ public class SettingsController {
         String newPassword = body.get("newPassword");
         if (oldPassword == null
                 || newPassword == null
-                || newPassword.length() < PASSWORD_MIN_LENGTH) {
-            return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, "密码至少 4 个字符"));
+                || newPassword.length() < PASSWORD_MIN_LENGTH
+                || newPassword.length() > PASSWORD_MAX_LENGTH) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of(FIELD_ERROR, "密码长度须在 4-100 个字符"));
         }
         if (!encoder.matches(oldPassword, me.getPassword())) {
             return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, "原密码错误"));
         }
         me.setPassword(encoder.encode(newPassword));
         userRepo.save(me);
+        // 修改密码后旧 token 立即失效（密码版本 +1，validateToken 比对失败即 401）。
+        stateStore.bumpPasswordVersion(me.getId());
         return ResponseEntity.ok(Map.of("ok", true));
     }
 }

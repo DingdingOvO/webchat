@@ -57,4 +57,22 @@ class JwtUtilTest {
 
         assertThat(shortLived.validateToken(expired)).isFalse();
     }
+
+    @Test
+    @DisplayName("密码版本声明随签发嵌入并如实读回")
+    void passwordVersionRoundTrip() {
+        JwtUtil jwt = new JwtUtil(SECRET, 60_000L);
+        String token = jwt.generateToken(1L, "bob", 7L);
+
+        assertThat(jwt.getPasswordVersion(token)).isEqualTo(7L);
+    }
+
+    @Test
+    @DisplayName("旧格式 token（无 pv 声明）按版本 0 对待，不抛异常")
+    void tokenWithoutVersionDefaultsToZero() {
+        JwtUtil jwt = new JwtUtil(SECRET, 60_000L);
+        String oldToken = jwt.generateToken(1L, "bob");
+
+        assertThat(jwt.getPasswordVersion(oldToken)).isZero();
+    }
 }

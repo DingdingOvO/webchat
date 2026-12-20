@@ -26,7 +26,8 @@ public class User {
     @Column(length = 100)
     private String nickname;
 
-    @Column(length = 200)
+    /** 头像以 base64 Data URL 存储，体积远超 VARCHAR(200)——用 TEXT，否则任何真实图片必触发列宽冲突。 */
+    @Column(columnDefinition = "TEXT")
     private String avatar;
 
     @Column(nullable = false)

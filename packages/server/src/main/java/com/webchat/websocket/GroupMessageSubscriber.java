@@ -1,7 +1,6 @@
 package com.webchat.websocket;
 
-import com.webchat.model.ChatGroupMember;
-import com.webchat.repository.ChatGroupMemberRepository;
+import com.webchat.service.GroupService;
 import com.webchat.util.LogSanitizer;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.nio.charset.StandardCharsets;
@@ -12,7 +11,12 @@ import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.connection.MessageListener;
 import org.springframework.stereotype.Component;
 
-/** Redis Pub/Sub 订户：监听 group:* 频道，收到群消息后 通过 WebSocket 转发给群内所有在线成员。 */
+/**
+ * Redis Pub/Sub 订户：监听 group:* 频道，收到群消息后投递给群内所有在线成员的本地会话。
+ *
+ * <p>成员列表取自 {@link GroupService#getGroupMemberIds}（Redis 缓存 + DB 回退），而非每次查库——
+ * 每条群消息一次 DB 查询在活跃群里会迅速放大。
+ */
 @Component
 public class GroupMessageSubscriber implements MessageListener {
 
@@ -20,12 +24,11 @@ public class GroupMessageSubscriber implements MessageListener {
 
     private static final String CHANNEL_PREFIX = "group:";
 
-    private final ChatGroupMemberRepository memberRepo;
+    private final GroupService groupService;
     private final WebSocketSessionManager sessionManager;
 
-    public GroupMessageSubscriber(
-            ChatGroupMemberRepository memberRepo, WebSocketSessionManager sessionManager) {
-        this.memberRepo = memberRepo;
+    public GroupMessageSubscriber(GroupService groupService, WebSocketSessionManager sessionManager) {
+        this.groupService = groupService;
         this.sessionManager = sessionManager;
     }
 
@@ -52,9 +55,9 @@ public class GroupMessageSubscriber implements MessageListener {
 
         try {
             Long groupId = Long.parseLong(channel.substring(CHANNEL_PREFIX.length()));
-            List<ChatGroupMember> members = memberRepo.findByGroupId(groupId);
-            for (ChatGroupMember member : members) {
-                sessionManager.sendToUser(member.getUserId(), body);
+            List<Long> members = groupService.getGroupMemberIds(groupId);
+            for (Long memberId : members) {
+                sessionManager.sendToUser(memberId, body);
             }
         } catch (NumberFormatException ex) {
             // 频道名不是 group:<数字>，说明收到了非预期频道，记录后忽略。

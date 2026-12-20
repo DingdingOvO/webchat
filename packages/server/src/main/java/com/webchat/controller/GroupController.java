@@ -1,11 +1,14 @@
 package com.webchat.controller;
 
+import com.webchat.dto.CreateGroupRequest;
 import com.webchat.dto.GroupDTO;
 import com.webchat.dto.UserDTO;
 import com.webchat.model.User;
 import com.webchat.service.GroupService;
+import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -18,9 +21,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/groups")
 public class GroupController {
 
-    private static final String FIELD_NAME = "name";
-    private static final String FIELD_MEMBER_IDS = "memberIds";
-
     private final GroupService groupService;
     private final AuthenticationSupport authentication;
 
@@ -31,15 +31,14 @@ public class GroupController {
 
     @PostMapping
     public GroupDTO createGroup(
-            @RequestBody Map<String, Object> body,
+            @Valid @RequestBody CreateGroupRequest body,
             @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
                     String xAuth,
             @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
                     String auth) {
         User me = authentication.authenticate(xAuth, auth);
-        String name = (String) body.get(FIELD_NAME);
-        List<Long> memberIds = parseMemberIds(body.get(FIELD_MEMBER_IDS));
-        return groupService.createGroup(name, me.getId(), memberIds);
+        // 群名与成员列表的形状/长度由 @Valid 挡在门外；成员 id 数值合法性（存在性）由 service 校验。
+        return groupService.createGroup(body.name(), me.getId(), body.memberIds());
     }
 
     @GetMapping
@@ -52,24 +51,18 @@ public class GroupController {
         return groupService.getUserGroups(me.getId());
     }
 
+    /** 群成员列表只对群内成员可见：任意登录用户不该能遍历任意群的用户资料（越权）。 */
     @GetMapping("/{id}/members")
-    public List<UserDTO> groupMembers(
+    public ResponseEntity<?> groupMembers(
             @PathVariable Long id,
             @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
                     String xAuth,
             @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
                     String auth) {
-        authentication.authenticate(xAuth, auth);
-        return groupService.getGroupMembers(id);
-    }
-
-    /** JSON 反序列化后成员 ID 是 Integer/Long 混用的 Number，统一归一成 Long。 */
-    private static List<Long> parseMemberIds(Object raw) {
-        if (!(raw instanceof List<?> rawList)) {
-            // 返回空列表而非 null：调用方据此走「只把群主拉进来」的正常分支，
-            // 无需再判空，也避免把 null 继续往 service 里传。
-            return List.of();
+        User me = authentication.authenticate(xAuth, auth);
+        if (!groupService.getGroupMemberIds(id).contains(me.getId())) {
+            return ResponseEntity.status(403).body(Map.of("error", "无权查看该群成员"));
         }
-        return rawList.stream().map(value -> ((Number) value).longValue()).toList();
+        return ResponseEntity.ok(groupService.getGroupMembers(id));
     }
 }

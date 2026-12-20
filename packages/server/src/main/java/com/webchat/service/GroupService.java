@@ -10,6 +10,7 @@ import com.webchat.model.User;
 import com.webchat.repository.ChatGroupMemberRepository;
 import com.webchat.repository.ChatGroupRepository;
 import com.webchat.repository.UserRepository;
+import com.webchat.util.BusinessException;
 import com.webchat.util.LogSanitizer;
 import java.util.*;
 import org.slf4j.Logger;
@@ -47,6 +48,20 @@ public class GroupService {
 
     @Transactional
     public GroupDTO createGroup(String name, Long ownerId, Collection<Long> memberIds) {
+        if (name == null || name.isBlank()) {
+            throw new BusinessException("群名不能为空");
+        }
+        if (name.length() > 100) {
+            throw new BusinessException("群名过长（上限 100 字符）");
+        }
+        if (memberIds != null) {
+            // 拒绝「幽灵成员」：指向不存在的用户照样入库会让群消息投递永远找不到人。
+            List<Long> missing =
+                    memberIds.stream().filter(id -> userRepo.findById(id).isEmpty()).toList();
+            if (!missing.isEmpty()) {
+                throw new BusinessException("成员不存在: " + missing);
+            }
+        }
         ChatGroup group = groupRepo.save(new ChatGroup(name, ownerId));
         Set<Long> added = new HashSet<>();
         added.add(ownerId);
@@ -122,8 +137,13 @@ public class GroupService {
 
     private void cacheMemberList(Long groupId, List<Long> memberIds) {
         try {
+            // 缓存带 TTL：成员变更（未来的加人/踢人接口或手工 DML）后陈旧数据最多存活 1 小时，
+            // 发送权校验（ChatService 群消息路径用的就是这份缓存）不会永远使用旧成员表。
             redis.opsForValue()
-                    .set(GROUP_MEMBERS_KEY_PREFIX + groupId, mapper.writeValueAsString(memberIds));
+                    .set(
+                            GROUP_MEMBERS_KEY_PREFIX + groupId,
+                            mapper.writeValueAsString(memberIds),
+                            java.time.Duration.ofHours(1));
         } catch (JsonProcessingException ex) {
             // 这是缓存写入，失败不应阻断主流程（成员关系已在 MySQL 落库）。
             // 但必须留日志：否则缓存长期写不进去也无人察觉，

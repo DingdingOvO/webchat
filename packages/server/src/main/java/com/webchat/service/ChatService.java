@@ -57,9 +57,15 @@ public class ChatService {
         return "p2p:" + smaller + ":" + larger;
     }
 
+    /** 单条消息内容上限（字符）。挡住超长帧把 WS 缓冲区打爆 / 把 Mongo 文档写成巨无霸。 */
+    private static final int CONTENT_MAX_LENGTH = 4000;
+
     public MessageDTO sendMessage(Long senderId, Long receiverId, String type, String content) {
         String convKey = conversationKey(type, senderId, receiverId);
         User sender = userRepo.findById(senderId).orElseThrow();
+        if (content.length() > CONTENT_MAX_LENGTH) {
+            throw new BusinessException("消息内容过长（上限 4000 字符）");
+        }
 
         if (GROUP.equals(type)) {
             List<Long> memberIds = groupService.getGroupMemberIds(receiverId);
@@ -115,6 +121,11 @@ public class ChatService {
      * <p>会话历史是参与方的私密数据：调用方不是 p2p 参与者或群成员时必须拒绝，否则任何持有效
      * token 的用户都能枚举 convKey 遍历他人聊天记录（IDOR）。
      */
+    /** 当前用户的全部未读数（会话键 → 数量），供前端挂载时回填徽标（刷新不丢）。 */
+    public Map<String, Long> getUnreadCounts(Long userId) {
+        return stateStore.getAllUnreadCounts(userId);
+    }
+
     public List<MessageDTO> getMessages(String conversationKey, Long currentUserId) {
         return getMessages(requireAccess(conversationKey, currentUserId));
     }

@@ -83,8 +83,22 @@ public class UserService {
         requestRepo.save(new FriendRequest(fromUserId, toUserId));
     }
 
-    public List<FriendRequest> getPendingRequests(Long userId) {
-        return requestRepo.findByToUserIdAndStatus(userId, FriendRequest.Status.PENDING);
+    public List<com.webchat.dto.FriendRequestDTO> getPendingRequests(Long userId) {
+        return requestRepo.findByToUserIdAndStatus(userId, FriendRequest.Status.PENDING).stream()
+                .map(req -> toRequestDTO(req))
+                .toList();
+    }
+
+    private com.webchat.dto.FriendRequestDTO toRequestDTO(FriendRequest req) {
+        var from =
+                userRepo.findById(req.getFromUserId())
+                        .orElseGet(() -> new User("已注销", "", "已注销"));
+        return new com.webchat.dto.FriendRequestDTO(
+                req.getId(),
+                req.getFromUserId(),
+                from.getUsername(),
+                from.getNickname(),
+                req.getCreatedAt());
     }
 
     @Transactional
