@@ -7,6 +7,9 @@ dist/
 .DS_Store
 packages/frontend/dist/
 *.png
+# 白名单：README 截图与 PWA 图标必须随仓库提交（否则 README 破图、PWA 装不上）
+!.github/screenshots/*.png
+!packages/frontend/public/icons/*.png
 *.yaml
 !docker-compose.yaml
 !deploy/**/*.yaml

@@ -169,6 +169,7 @@ function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall, 
             {g.items.map((m, idx) => (
               <div
                 key={`${m.createdAt}-${idx}`}
+                data-message-id={m.id ?? undefined}
                 className={`${styles.bubble} ${g.isMe ? styles.bubbleMine : styles.bubbleOther}`}
               >
                 {m.recalled ? (

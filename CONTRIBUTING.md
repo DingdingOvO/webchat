@@ -13,9 +13,9 @@ cd packages/server && mvn spring-boot:run   # 后端
 ## 提交前必须全绿
 
 ```bash
-cd packages/server && mvn test            # 后端 JUnit（201+）
-npm run test:frontend                     # 前端 Vitest（149+）
-pytest tests/api/ -q                      # Python 场景（需运行中的服务）
+cd packages/server && mvn test            # 后端 JUnit（当前 257）
+npm run test:frontend                     # 前端 Vitest（当前 174）
+pytest tests/api/ -q                      # Python API 场景（当前 91，需运行中的服务）
 ```
 
 提交规范：Conventional Commits（`fix:` / `feat:` / `test:` / `docs:`，中文描述可）。

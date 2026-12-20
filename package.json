@@ -20,5 +20,8 @@
     "@testing-library/react": "^16.3.3",
     "@vitejs/plugin-react": "^4.3.4",
     "jsdom": "^31.3.0"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
   }
 }

@@ -1,0 +1,138 @@
+/* 会话内消息搜索面板：浮层，覆盖在聊天区右上角 */
+.panel {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.18);
+  z-index: 40;
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 8px;
+}
+
+.title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text, #1e293b);
+}
+
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted, #64748b);
+  cursor: pointer;
+}
+.close:hover {
+  background: var(--hover, #f1f5f9);
+}
+
+.inputWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  color: var(--text-muted, #64748b);
+  background: var(--surface-2, #f8fafc);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text, #1e293b);
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border, #e2e8f0);
+  border-top-color: var(--accent, #0d9488);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.results {
+  overflow-y: auto;
+  max-height: 460px;
+  padding: 0 8px 8px;
+}
+
+.hint {
+  padding: 16px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted, #64748b);
+}
+
+.result {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+}
+.result:hover {
+  background: var(--hover, #f1f5f9);
+}
+
+.resultMeta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 2px;
+}
+.sender {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent, #0d9488);
+}
+.time {
+  font-size: 10px;
+  color: var(--text-muted, #94a3b8);
+}
+
+.snippet {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text, #1e293b);
+  word-break: break-word;
+}
+.mark {
+  background: rgba(13, 148, 136, 0.22);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}

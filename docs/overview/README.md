@@ -15,8 +15,8 @@ WebChat 是一个全栈即时通讯应用，前端使用 React 19 + TypeScript +
 | 维度 | 数值 |
 |------|------|
 | 存储引擎 | 3 (MySQL + MongoDB + Redis) |
-| API 模块 | 7（auth/users/chat/groups/settings/contacts/health） |
-| 测试 | 前端 149 + 后端 114+ + API 场景 75（持续增长） |
+| API 模块 | 9（auth/users/chat/groups/settings/contacts/health/keys/push） |
+| 测试 | 前端 174 + 后端 257 + API 场景 91 + 浏览器 E2E（实测值，随 CI 变化） |
 
 ---
 

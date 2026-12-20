@@ -30,6 +30,47 @@ self.addEventListener('message', (event) => {
   if (event.data === 'skip-waiting') self.skipWaiting();
 });
 
+/* ---- Web Push：离线通知 --------------------------------------------
+ * 浏览器即使关闭了页面也会把推送投递到这里。服务端只发元数据（发送者名），
+ * 不发送正文——payload 的 title/body/icon 直接用于系统通知。
+ */
+self.addEventListener('push', (event) => {
+  let title = 'WebChat 新消息';
+  let body = '你收到一条新消息';
+  let icon = '/icons/icon-192.png';
+  if (event.data) {
+    try {
+      const payload = event.data.json();
+      if (payload.title) title = payload.title;
+      if (payload.body) body = payload.body;
+      if (payload.icon) icon = payload.icon;
+    } catch (_) {
+      // 非 JSON payload：用默认文案兜底，不让通知丢失
+    }
+  }
+  event.waitUntil(self.registration.showNotification(title, {
+    body,
+    icon,
+    badge: '/icons/icon-192.png',
+    tag: 'webchat-message', // 同一 tag 的新通知替换旧的，避免刷屏
+    data: { url: '/' },
+  }));
+});
+
+/* 点击通知：聚焦已有窗口，没有则打开应用，避免重复开标签页。 */
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) return client.focus();
+      }
+      return self.clients.openWindow(target);
+    }),
+  );
+});
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);

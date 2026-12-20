@@ -60,8 +60,8 @@ public class ChatController {
     /**
      * 发送图片消息（HTTP 路径）。
      *
-     * <p>图片 ~700KB base64 塞不进 64KB 的 WS 文本帧——改走 HTTP 上传，落库后由推送总线
-     * 广播 message 事件（与 WS 文本消息的事件同构），发送方与接收方都能实时收到。
+     * <p>图片 ~700KB base64 塞不进 64KB 的 WS 文本帧——改走 HTTP 上传，落库后由推送总线 广播 message 事件（与 WS
+     * 文本消息的事件同构），发送方与接收方都能实时收到。
      */
     @PostMapping("/messages/image")
     public MessageDTO sendImage(
@@ -72,7 +72,8 @@ public class ChatController {
                     String auth) {
         User me = authentication.authenticate(xAuth, auth);
         MessageDTO dto =
-                chatService.sendMessageImage(me.getId(), body.receiverId(), body.type(), body.content());
+                chatService.sendMessageImage(
+                        me.getId(), body.receiverId(), body.type(), body.content());
         broadcastImageMessage(dto);
         return dto;
     }
@@ -111,9 +112,8 @@ public class ChatController {
             java.nio.file.Paths.get(System.getProperty("user.dir"), "data", "files").toString();
 
     /**
-     * 上传文件本体（multipart）→ 返回元数据（kind/name/size/mime/storedName）。
-     * 前端拿到元数据后再调 /messages/file 发「文件消息」——本体与消息分离，
-     * 消息 content 保持轻量（历史读取不需要拉文件流）。
+     * 上传文件本体（multipart）→ 返回元数据（kind/name/size/mime/storedName）。 前端拿到元数据后再调 /messages/file
+     * 发「文件消息」——本体与消息分离， 消息 content 保持轻量（历史读取不需要拉文件流）。
      */
     @org.springframework.web.bind.annotation.PostMapping("/files")
     public Map<String, Object> uploadFile(
@@ -122,7 +122,8 @@ public class ChatController {
             @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
                     String xAuth,
             @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
-                    String auth) throws java.io.IOException {
+                    String auth)
+            throws java.io.IOException {
         authentication.authenticate(xAuth, auth);
         if (file.getSize() > 2 * 1024 * 1024) {
             throw new com.webchat.util.BusinessException("文件过大（上限 2MB）");
@@ -138,12 +139,16 @@ public class ChatController {
         }
         file.transferTo(target);
         return Map.of(
-                "kind", "file",
-                "name", original,
-                "size", file.getSize(),
+                "kind",
+                "file",
+                "name",
+                original,
+                "size",
+                file.getSize(),
                 "mime",
                 file.getContentType() == null ? "application/octet-stream" : file.getContentType(),
-                "storedName", storedName);
+                "storedName",
+                storedName);
     }
 
     /** 下载文件本体：storedName 是 UUID 前缀（不可枚举，防路径穿越与直链遍历）。 */
@@ -153,7 +158,8 @@ public class ChatController {
             @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
                     String xAuth,
             @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
-                    String auth) throws java.io.IOException {
+                    String auth)
+            throws java.io.IOException {
         authentication.authenticate(xAuth, auth);
         if (!storedName.matches("[0-9a-f-]{36}-[\\w.一-鿿-]+")) {
             throw new com.webchat.util.BusinessException("文件名非法");
@@ -165,9 +171,7 @@ public class ChatController {
         }
         byte[] bytes = java.nio.file.Files.readAllBytes(target);
         return org.springframework.http.ResponseEntity.ok()
-                .header(
-                        "Content-Disposition",
-                        "attachment; filename=\"" + storedName + "\"")
+                .header("Content-Disposition", "attachment; filename=\"" + storedName + "\"")
                 .body(bytes);
     }
 
@@ -181,7 +185,8 @@ public class ChatController {
                     String auth) {
         User me = authentication.authenticate(xAuth, auth);
         MessageDTO dto =
-                chatService.sendMessageFile(me.getId(), body.receiverId(), body.type(), body.content());
+                chatService.sendMessageFile(
+                        me.getId(), body.receiverId(), body.type(), body.content());
         broadcastImageMessage(dto);
         return dto;
     }
@@ -197,6 +202,24 @@ public class ChatController {
                     String auth) {
         User me = authentication.authenticate(xAuth, auth);
         return chatService.editMessage(id, me.getId(), body.content());
+    }
+
+    /**
+     * 会话内消息搜索：按关键词检索当前用户有权访问的某个会话。
+     *
+     * <p>归属校验在 service 层完成（非参与者直接 403），撤回消息不返回， 结果条数有硬上限——「搜索」不能变成拖库接口。
+     */
+    @GetMapping("/search")
+    public List<MessageDTO> search(
+            @RequestParam("q") String keyword,
+            @RequestParam("convKey") String convKey,
+            @RequestParam(value = "limit", defaultValue = "50") int limit,
+            @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
+                    String xAuth,
+            @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
+                    String auth) {
+        User me = authentication.authenticate(xAuth, auth);
+        return chatService.searchMessages(keyword, me.getId(), convKey, limit);
     }
 
     /** 未读数回填：前端刷新页面后从服务端恢复徽标（此前徽标是纯前端会话态，刷新即丢）。 */

@@ -3,12 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeftIcon } from '../components/Icons';
 import ThemeToggle from '../components/ThemeToggle';
 import { apiFetch } from '../config/apiClient';
+import { isPushSupported, type PushConfig, toPayload, urlBase64ToUint8Array } from '../config/webPush';
 import { useAuth } from '../context/AuthContext';
+import { useE2ee } from '../context/E2eeContext';
 import { useServer } from '../context/ServerContext';
 import styles from './SettingsPage.module.css';
 
 export default function SettingsPage() {
   const { auth, setAuth } = useAuth();
+  const { manager: e2ee } = useE2ee();
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -18,6 +21,103 @@ export default function SettingsPage() {
   const [newPw, setNewPw] = useState('');
   const [msg, setMsg] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  /* Web Push 通知开关状态 */
+  const [pushConfig, setPushConfig] = useState<PushConfig | null>(null);
+  const [pushState, setPushState] = useState<'checking' | 'on' | 'off' | 'unsupported'>('checking');
+  const [pushBusy, setPushBusy] = useState(false);
+  /* E2EE 公钥发布状态 */
+  const [e2eeState, setE2eeState] = useState<'checking' | 'on' | 'off'>('checking');
+  const [e2eeBusy, setE2eeBusy] = useState(false);
+
+  useEffect(() => {
+    if (!auth) return;
+    apiFetch('/api/keys/me', { headers: { 'X-Auth-Token': auth.token } })
+      .then((r) => r.json())
+      .then((d) => setE2eeState(d.published ? 'on' : 'off'))
+      .catch(() => setE2eeState('off'));
+  }, [auth]);
+
+  async function enableE2ee() {
+    if (!auth || e2eeBusy) return;
+    setE2eeBusy(true);
+    try {
+      const opk = await e2ee.generateOneTimeKey();
+      const bundle = await e2ee.publicBundle([opk]);
+      const res = await apiFetch('/api/keys/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Auth-Token': auth.token },
+        body: JSON.stringify(bundle),
+      });
+      if (!res.ok) throw new Error('publish failed');
+      setE2eeState('on');
+      setMsg({ type: 'ok', text: '端到端加密已启用（私钥仅保存在本设备）' });
+    } catch {
+      setMsg({ type: 'error', text: '启用加密失败，请重试' });
+    } finally {
+      setE2eeBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!auth) return;
+    apiFetch('/api/push/config')
+      .then((r) => (r.ok ? (r.json() as Promise<PushConfig>) : Promise.reject()))
+      .then((cfg) => {
+        setPushConfig(cfg);
+        if (!cfg.enabled || !isPushSupported()) {
+          setPushState('unsupported');
+          return;
+        }
+        navigator.serviceWorker.getRegistration().then((reg) => {
+          reg?.pushManager.getSubscription().then((sub) => setPushState(sub ? 'on' : 'off'));
+        });
+      })
+      .catch(() => setPushState('unsupported'));
+  }, [auth]);
+
+  async function togglePush() {
+    if (!auth || !pushConfig || pushBusy) return;
+    setPushBusy(true);
+    try {
+      if (pushState === 'on') {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager.getSubscription();
+        if (sub) {
+          await apiFetch(`/api/push/subscribe?endpoint=${encodeURIComponent(sub.endpoint)}`, {
+            method: 'DELETE',
+            headers: { 'X-Auth-Token': auth.token },
+          });
+          await sub.unsubscribe();
+        }
+        setPushState('off');
+      } else {
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          setMsg({ type: 'error', text: '需要允许通知才能接收离线消息' });
+          setPushBusy(false);
+          return;
+        }
+        const reg = await navigator.serviceWorker.ready;
+        const sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(pushConfig.publicKey),
+        });
+        const payload = toPayload(sub);
+        if (!payload) throw new Error('订阅信息不完整');
+        const res = await apiFetch('/api/push/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Auth-Token': auth.token },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('保存订阅失败');
+        setPushState('on');
+      }
+    } catch {
+      setMsg({ type: 'error', text: '通知设置失败，请重试' });
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!auth) return;
@@ -169,6 +269,47 @@ export default function SettingsPage() {
           <h2 className={styles.sectionTitle}>外观</h2>
           <ThemeToggle variant="segmented" className={styles.themeField} />
           <p className={styles.sectionHint}>选择「跟随系统」时，将随操作系统在浅色与深色之间自动切换。</p>
+        </section>
+
+        {/* 通知（Web Push） */}
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>离线通知</h2>
+          <div className={styles.row}>
+            <button
+              className={styles.btn}
+              onClick={togglePush}
+              disabled={pushBusy || pushState === 'checking' || pushState === 'unsupported'}
+            >
+              {pushState === 'on'
+                ? '关闭消息通知'
+                : pushState === 'unsupported'
+                  ? '当前浏览器/服务器不支持'
+                  : pushState === 'checking'
+                    ? '检查中…'
+                    : '开启消息通知'}
+            </button>
+          </div>
+          <p className={styles.sectionHint}>
+            开启后，即使关闭页面也能收到新消息提醒。通知只显示发送者名，不显示消息正文。
+          </p>
+        </section>
+
+        {/* 端到端加密 */}
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>端到端加密</h2>
+          <div className={styles.row}>
+            <button className={styles.btn} onClick={enableE2ee} disabled={e2eeBusy || e2eeState === 'on'}>
+              {e2eeState === 'on'
+                ? '已启用（本设备持有私钥）'
+                : e2eeState === 'checking'
+                  ? '检查中…'
+                  : '启用端到端加密'}
+            </button>
+          </div>
+          <p className={styles.sectionHint}>
+            启用后生成仅存于本设备的密钥对，服务端只保存公钥。开启后与新联系人自动协商加密会话。
+            开启加密前已有的历史消息仍为明文。
+          </p>
         </section>
 
         {/* 头像 */}

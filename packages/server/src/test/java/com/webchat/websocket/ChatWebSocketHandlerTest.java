@@ -21,7 +21,6 @@ import com.webchat.service.ChatService;
 import com.webchat.util.BusinessException;
 import java.time.Instant;
 import java.util.HashMap;
-import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -58,7 +57,20 @@ class ChatWebSocketHandlerTest {
         chatService = mock(ChatService.class);
         sessionManager = mock(WebSocketSessionManager.class);
         stateStore = mock(RedisStateStore.class);
-        handler = new ChatWebSocketHandler(authService, chatService, sessionManager, stateStore, new ObjectMapper().registerModule(new JavaTimeModule()));
+        var webPushService = mock(com.webchat.push.WebPushService.class);
+        var groupService = mock(com.webchat.service.GroupService.class);
+        org.mockito.Mockito.lenient()
+                .when(groupService.getGroupMemberIds(org.mockito.ArgumentMatchers.anyLong()))
+                .thenReturn(java.util.List.of());
+        handler =
+                new ChatWebSocketHandler(
+                        authService,
+                        chatService,
+                        sessionManager,
+                        stateStore,
+                        new ObjectMapper().registerModule(new JavaTimeModule()),
+                        webPushService,
+                        groupService);
 
         session = mock(WebSocketSession.class);
         attributes = new HashMap<>();
@@ -148,9 +160,7 @@ class ChatWebSocketHandlerTest {
                 .thenThrow(new BusinessException("你不是该群成员，无法发送消息"));
         send("{\"type\":\"group\",\"receiverId\":5,\"content\":\"hi\"}");
 
-        assertThat(capturedSend().getPayload())
-                .contains("error")
-                .contains("不是该群成员");
+        assertThat(capturedSend().getPayload()).contains("error").contains("不是该群成员");
         verify(session, never()).close(any(CloseStatus.class));
     }
 

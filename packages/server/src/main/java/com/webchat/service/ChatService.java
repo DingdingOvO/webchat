@@ -15,6 +15,9 @@ import java.util.*;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -26,6 +29,7 @@ public class ChatService {
 
     /** 会话类型标识，与前端协议、MessageDoc.type 字段取值保持一致。 */
     private static final String GROUP = "GROUP";
+
     private static final String P2P = "P2P";
 
     private final MessageRepository msgRepo;
@@ -71,11 +75,11 @@ public class ChatService {
     /**
      * 发送图片消息。
      *
-     * <p>图片走 HTTP POST 而不是 WS 帧：单张图即 ~700KB base64，塞进 WS 会撞 64KB 文本帧
-     * 缓冲（1009 断线）。HTTP 发送 + 推送总线广播事件（与 WS 发文本消息的事件完全同构），
-     * 前端两条路径收敛到同一个 message 事件处理器。
+     * <p>图片走 HTTP POST 而不是 WS 帧：单张图即 ~700KB base64，塞进 WS 会撞 64KB 文本帧 缓冲（1009 断线）。HTTP 发送 +
+     * 推送总线广播事件（与 WS 发文本消息的事件完全同构）， 前端两条路径收敛到同一个 message 事件处理器。
      */
-    public MessageDTO sendMessageImage(Long senderId, Long receiverId, String type, String content) {
+    public MessageDTO sendMessageImage(
+            Long senderId, Long receiverId, String type, String content) {
         if (content == null || !content.startsWith(IMAGE_PREFIX)) {
             throw new BusinessException("图片消息必须是 base64 图片（data:image/*）");
         }
@@ -85,10 +89,11 @@ public class ChatService {
         // 协议类型归一化：HTTP 请求体来自前端（"p2p"/"group" 小写），存储层用
         // "P2P"/"GROUP" 大写。此前图片群消息带着小写 "group" 进 sendMessage，
         // GROUP.equals(type) 全部失配——不校验成员、未读不计数、会话键走错归一化。
-        String protoType = switch (type == null ? "" : type.toLowerCase()) {
-            case "group" -> GROUP;
-            default -> P2P;
-        };
+        String protoType =
+                switch (type == null ? "" : type.toLowerCase()) {
+                    case "group" -> GROUP;
+                    default -> P2P;
+                };
         return sendMessage(senderId, receiverId, protoType, content);
     }
 
@@ -97,17 +102,16 @@ public class ChatService {
         return content != null && content.startsWith(IMAGE_PREFIX);
     }
 
-    /** 文件消息 content：元数据 JSON（kind/name/size/mime），本体经 HTTP 上传。
-     * 判定用解析而非前缀——JSON 键序不保证（requests/Docker 不同实现顺序不同）。 */
+    /**
+     * 文件消息 content：元数据 JSON（kind/name/size/mime），本体经 HTTP 上传。 判定用解析而非前缀——JSON 键序不保证（requests/Docker
+     * 不同实现顺序不同）。
+     */
     private static final String FILE_KIND = "file";
 
     /** 文件大小上限：2MB（base64 之外的真实文件本体由 HTTP 分开传输）。 */
     private static final long FILE_MAX_BYTES = 2 * 1024 * 1024;
 
-    /**
-     * 发送文件消息：content 为元数据 JSON（文件本体走 HTTP 上传另存）。
-     * 元数据必须是合法 JSON 且含 name/size（防任意字符串借道 file 通道）。
-     */
+    /** 发送文件消息：content 为元数据 JSON（文件本体走 HTTP 上传另存）。 元数据必须是合法 JSON 且含 name/size（防任意字符串借道 file 通道）。 */
     public MessageDTO sendMessageFile(Long senderId, Long receiverId, String type, String content) {
         if (!isFileContent(content)) {
             throw new BusinessException("文件消息必须是元数据 JSON（kind=file）");
@@ -120,10 +124,11 @@ public class ChatService {
         if (size > FILE_MAX_BYTES) {
             throw new BusinessException("文件过大（上限 2MB）");
         }
-        String protoType = switch (type == null ? "" : type.toLowerCase()) {
-            case "group" -> GROUP;
-            default -> P2P;
-        };
+        String protoType =
+                switch (type == null ? "" : type.toLowerCase()) {
+                    case "group" -> GROUP;
+                    default -> P2P;
+                };
         // 元数据 JSON 长度很短，直接复用 sendMessage（内容上限对其不构成约束）
         return sendMessage(senderId, receiverId, protoType, content);
     }
@@ -164,14 +169,10 @@ public class ChatService {
     /** 撤回时间窗口：2 分钟内可反悔，之后「撤回」就变成「编辑历史」了。 */
     private static final java.time.Duration RECALL_WINDOW = java.time.Duration.ofMinutes(2);
 
-    /**
-     * 撤回消息：仅发送者本人、窗口期内。撤回即清空原文（隐私等价于删除），
-     * 并向会话频道推送 message-recalled 事件（与消息推送同构，双方实时看到「已撤回」）。
-     */
+    /** 撤回消息：仅发送者本人、窗口期内。撤回即清空原文（隐私等价于删除）， 并向会话频道推送 message-recalled 事件（与消息推送同构，双方实时看到「已撤回」）。 */
     public void recallMessage(String messageId, Long currentUserId) {
         MessageDoc doc =
-                msgRepo.findById(messageId)
-                        .orElseThrow(() -> new BusinessException("消息不存在"));
+                msgRepo.findById(messageId).orElseThrow(() -> new BusinessException("消息不存在"));
         if (Boolean.TRUE.equals(doc.getRecalled())) {
             throw new BusinessException("消息已撤回");
         }
@@ -193,7 +194,11 @@ public class ChatService {
                                     "action",
                                     "message-recalled",
                                     "data",
-                                    Map.of("id", messageId, "conversationKey", doc.getConversationKey())));
+                                    Map.of(
+                                            "id",
+                                            messageId,
+                                            "conversationKey",
+                                            doc.getConversationKey())));
             publishToConversation(doc, json);
         } catch (JsonProcessingException ex) {
             // 撤回已落库，仅事件推送失败：留 ERROR（表现为「对方要刷新才看到已撤回」）。
@@ -201,10 +206,7 @@ public class ChatService {
         }
     }
 
-    /**
-     * 编辑消息：与撤回同构（仅发送者本人、2 分钟窗口），区别是保留消息存在的语义。
-     * 编辑事件走推送总线（message-edited），双方实时看到新内容 + 「已编辑」标记。
-     */
+    /** 编辑消息：与撤回同构（仅发送者本人、2 分钟窗口），区别是保留消息存在的语义。 编辑事件走推送总线（message-edited），双方实时看到新内容 + 「已编辑」标记。 */
     public MessageDTO editMessage(String messageId, Long currentUserId, String newContent) {
         if (newContent == null || newContent.isBlank()) {
             throw new BusinessException("编辑内容不能为空（删除请走撤回）");
@@ -213,8 +215,7 @@ public class ChatService {
             throw new BusinessException("消息内容过长（上限 4000 字符）");
         }
         MessageDoc doc =
-                msgRepo.findById(messageId)
-                        .orElseThrow(() -> new BusinessException("消息不存在"));
+                msgRepo.findById(messageId).orElseThrow(() -> new BusinessException("消息不存在"));
         if (Boolean.TRUE.equals(doc.getRecalled())) {
             throw new BusinessException("消息已撤回，无法编辑");
         }
@@ -278,8 +279,7 @@ public class ChatService {
     public MessageDTO sendMessage(Long senderId, Long receiverId, String type, String content) {
         String convKey = conversationKey(type, senderId, receiverId);
         User sender = userRepo.findById(senderId).orElseThrow();
-        if (content.length() > CONTENT_MAX_LENGTH
-                && !isImageContent(content)) { // 图片走独立上限
+        if (content.length() > CONTENT_MAX_LENGTH && !isImageContent(content)) { // 图片走独立上限
             throw new BusinessException("消息内容过长（上限 4000 字符）");
         }
 
@@ -326,8 +326,7 @@ public class ChatService {
     /**
      * 读取会话历史（带归属校验）。
      *
-     * <p>会话历史是参与方的私密数据：调用方不是 p2p 参与者或群成员时必须拒绝，否则任何持有效
-     * token 的用户都能枚举 convKey 遍历他人聊天记录（IDOR）。
+     * <p>会话历史是参与方的私密数据：调用方不是 p2p 参与者或群成员时必须拒绝，否则任何持有效 token 的用户都能枚举 convKey 遍历他人聊天记录（IDOR）。
      */
     /** 当前用户的全部未读数（会话键 → 数量），供前端挂载时回填徽标（刷新不丢）。 */
     public Map<String, Long> getUnreadCounts(Long userId) {
@@ -341,11 +340,9 @@ public class ChatService {
     /**
      * 会话归属校验：先判权限、后查数据，返回归一化后的会话键供查询使用。
      *
-     * <p>校验必须发生在任何仓储查询之前——否则「查出来是空」容易被误当成「校验通过」，也会对
-     * 无权用户的请求白白消耗数据库资源。
+     * <p>校验必须发生在任何仓储查询之前——否则「查出来是空」容易被误当成「校验通过」，也会对 无权用户的请求白白消耗数据库资源。
      *
-     * <p>键在存储层始终是归一化形式（小 id 在前），请求方传乱序键（p2p:2:1）时按归一化键查询，
-     * 否则鉴权通过却查不到任何历史——同一个会话出现「有权限却看不到消息」的假象。
+     * <p>键在存储层始终是归一化形式（小 id 在前），请求方传乱序键（p2p:2:1）时按归一化键查询， 否则鉴权通过却查不到任何历史——同一个会话出现「有权限却看不到消息」的假象。
      */
     private String requireAccess(String convKey, Long userId) {
         if (convKey == null || convKey.isBlank()) {
@@ -428,5 +425,51 @@ public class ChatService {
                                 // 顶到聊天记录最上方（会显示成 1970 年），应沉到底部。
                                 Comparator.nullsLast(Comparator.naturalOrder())))
                 .collect(Collectors.toList());
+    }
+
+    // ---- 消息搜索 -------------------------------------------------------
+
+    /** 单次搜索返回上限：防「搜索」变成拖库接口，也避免超大结果拖垮前端渲染。 */
+    private static final int SEARCH_HARD_LIMIT = 100;
+
+    /**
+     * 在指定会话内搜索消息（大小写不敏感）。
+     *
+     * <p>隐私底线：先做归属校验（复用 {@link #requireAccess}），非参与者直接 403，且
+     * <b>绝不触碰仓储</b>——否则「搜一下」就能枚举他人会话内容（IDOR）。撤回消息由 仓储查询条件排除。关键词做正则转义，杜绝用户输入被当成正则（ReDoS / 通配匹配）。
+     *
+     * @param keyword 用户输入的关键词（原样，本方法负责转义）
+     * @param currentUserId 当前登录用户，用于归属校验
+     * @param convKey 会话键（p2p:x:y / group:z）
+     * @param limit 期望条数，被 {@link #SEARCH_HARD_LIMIT} 截断
+     */
+    public List<MessageDTO> searchMessages(
+            String keyword, Long currentUserId, String convKey, int limit) {
+        if (keyword == null || keyword.isBlank()) {
+            return List.of();
+        }
+        // 归属校验必须在任何仓储查询之前：无权者连数据库都不该碰。
+        String normalizedKey = requireAccess(convKey, currentUserId);
+        String escaped = escapeRegex(keyword.trim());
+        int capped = Math.max(1, Math.min(limit, SEARCH_HARD_LIMIT));
+        Pageable page = PageRequest.of(0, capped, Sort.by(Sort.Direction.DESC, "createdAt"));
+        return msgRepo.searchByKeywordAndConversation(escaped, normalizedKey, page).stream()
+                // 双保险：仓储查询已用 $ne:true 排除撤回，这里再过滤一层。
+                // 撤回 = 隐私删除，绝不能因某个调用路径漏了查询条件而把原文泄漏到搜索结果。
+                .filter(d -> !Boolean.TRUE.equals(d.getRecalled()))
+                .map(this::toDTO)
+                .collect(Collectors.toList());
+    }
+
+    /** 转义正则元字符：用户输入应当按字面匹配，而不是被当作正则执行。 例如输入 {@code .*} 若直接进 $regex 会匹配一切——既是逻辑错误，也是 ReDoS 向量。 */
+    static String escapeRegex(String raw) {
+        StringBuilder sb = new StringBuilder(raw.length() + 8);
+        for (char c : raw.toCharArray()) {
+            if ("\\.[]{}()*+-?^$|".indexOf(c) >= 0) {
+                sb.append('\\');
+            }
+            sb.append(c);
+        }
+        return sb.toString();
     }
 }

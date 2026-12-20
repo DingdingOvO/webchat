@@ -124,6 +124,16 @@
             <artifactId>jackson-datatype-jsr310</artifactId>
         </dependency>
 
+        <!--
+          Web Push（离线通知）：VAPID 签名 + HTTP/2 推送 + payload 加密。
+          手写 Web Push 协议（ES256 VAPID + aes128gcm 加密）风险极高，采用成熟库。
+        -->
+        <dependency>
+            <groupId>nl.martijndwars</groupId>
+            <artifactId>web-push</artifactId>
+            <version>5.1.1</version>
+        </dependency>
+
         <!-- SpotBugs annotations -->
         <dependency>
             <groupId>com.github.spotbugs</groupId>

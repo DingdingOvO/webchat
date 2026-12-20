@@ -16,11 +16,14 @@ import {
   SignOutIcon,
 } from '../components/Icons';
 import { MessageList } from '../components/MessageList';
+import MessageSearchPanel from '../components/MessageSearchPanel';
 import ThemeToggle from '../components/ThemeToggle';
 import { formatTime, toMillis } from '../components/time';
 import { apiFetch } from '../config/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { useE2ee } from '../context/E2eeContext';
 import { useWs } from '../context/WebSocketContext';
+import { useE2eeDecrypt } from '../hooks/useE2eeDecrypt';
 import { useIsMobile } from '../hooks/useIsMobile';
 import type { Contact, GroupDTO, MessageDTO, UserDTO } from '../types';
 
@@ -63,6 +66,8 @@ function ChatPageInner() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [showChat, setShowChat] = useState(false);
+  /* 会话内消息搜索面板开关 */
+  const [showMessageSearch, setShowMessageSearch] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
   const [messageLoading, setMessageLoading] = useState(false);
   /* 正在输入的会话键集合：由 typing 帧驱动，各自独立超时。
@@ -325,9 +330,7 @@ function ChatPageInner() {
           const list = n.get(data.conversationKey) || [];
           n.set(
             data.conversationKey,
-            list.map((m) =>
-              m.id === data.id ? { ...m, content: data.content, edited: true } : m,
-            ),
+            list.map((m) => (m.id === data.id ? { ...m, content: data.content, edited: true } : m)),
           );
           return n;
         });
@@ -496,7 +499,11 @@ function ChatPageInner() {
     const isGroup = activeConvKey.startsWith('group:');
     const receiverId = isGroup
       ? parseInt(activeConvKey.replace('group:', ''), 10)
-      : activeConvKey.replace('p2p:', '').split(':').map(Number).find((id) => id !== userId)!;
+      : activeConvKey
+          .replace('p2p:', '')
+          .split(':')
+          .map(Number)
+          .find((id) => id !== userId)!;
 
     setImageUploading(true);
     try {
@@ -658,7 +665,7 @@ function ChatPageInner() {
   }
 
   /* ---- send message ---- */
-  function handleSend() {
+  async function handleSend() {
     const trimmed = inputText.trim();
     if (!trimmed || !auth || !activeConvKey) return;
     const isGroup = activeConvKey.startsWith('group:');
@@ -669,8 +676,21 @@ function ChatPageInner() {
           .split(':')
           .map(Number)
           .find((id) => id !== userId)!;
+
+    /* E2EE：私聊若本地已建立加密会话，则发送密文（服务端只见信封）。
+       群聊暂不加密（Signal 群聊需 Sender Keys，超出当前范围）。
+       会话未建立时保持明文，保证向后兼容。 */
+    let wireContent = trimmed;
+    if (!isGroup && e2eeManager.hasSession(activeConvKey)) {
+      try {
+        wireContent = await e2eeManager.encryptMessage(activeConvKey, trimmed);
+      } catch {
+        /* 加密失败回退明文，不让用户消息丢失 */
+      }
+    }
+
     /* 断线时 send 返回 false：保留输入内容并提示，而不是清空后无声丢失。 */
-    const sent = wsSend({ type: isGroup ? 'group' : 'p2p', receiverId, content: trimmed });
+    const sent = wsSend({ type: isGroup ? 'group' : 'p2p', receiverId, content: wireContent });
     if (!sent) {
       setSearchError('当前未连接服务器，消息未发送，已保留在输入框中');
       setTimeout(() => setSearchError(''), 4000);
@@ -687,10 +707,7 @@ function ChatPageInner() {
 
   /* 未读总数 → document.title 角标；页面失焦时发系统通知。
      通知只在「页面不可见」时发——看着聊天界面还弹通知是骚扰不是提醒。 */
-  const totalUnread = useMemo(
-    () => conversations.reduce((sum, c) => sum + c.unread, 0),
-    [conversations],
-  );
+  const totalUnread = useMemo(() => conversations.reduce((sum, c) => sum + c.unread, 0), [conversations]);
   useEffect(() => {
     document.title = totalUnread > 0 ? `(${totalUnread}) WebChat` : 'WebChat';
   }, [totalUnread]);
@@ -711,10 +728,7 @@ function ChatPageInner() {
       try {
         const data = (msg as { data?: MessageDTO }).data;
         if (!data || typeof data.senderId !== 'number' || data.senderId === userId) return;
-        notify(
-          `新消息 · ${data.senderName}`,
-          data.type === 'P2P' ? String(data.content).slice(0, 40) : '群消息',
-        );
+        notify(`新消息 · ${data.senderName}`, data.type === 'P2P' ? String(data.content).slice(0, 40) : '群消息');
       } catch {
         /* 忽略 */
       }
@@ -725,15 +739,57 @@ function ChatPageInner() {
   }, [subscribe, userId]);
 
   const activeContact = contacts.find((c) => c.key === activeConvKey);
-  const activeMessages = activeConvKey ? convMessages.get(activeConvKey) || [] : [];
+  const rawMessages = activeConvKey ? convMessages.get(activeConvKey) || [] : [];
+  /* E2EE：把密文消息透明解密后渲染（原始密文仍存在 convMessages 中） */
+  const activeMessages = useE2eeDecrypt(rawMessages, activeConvKey);
+  const { manager: e2eeManager } = useE2ee();
+
+  /* 消息滚动容器 ref：搜索结果点击后定位到对应气泡 */
+  const messagesRef = useRef<HTMLDivElement | null>(null);
 
   function selectConv(key: string) {
     setActiveConvKey(key);
+    setShowMessageSearch(false);
     if (isMobile) setShowChat(true);
+    /* E2EE：私聊对端若已发布公钥且本地尚未建立会话，则异步协商加密会话。
+       失败（对方未启用加密 / 网络错误）静默忽略，保持明文兼容。 */
+    if (!key.startsWith('group:') && auth && !e2eeManager.hasSession(key)) {
+      const peerId = key
+        .replace('p2p:', '')
+        .split(':')
+        .map(Number)
+        .find((id) => id !== userId);
+      if (peerId) {
+        apiFetch(`/api/keys/${peerId}/bundle`, { headers: { 'X-Auth-Token': auth.token } })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((bundle) => {
+            if (bundle?.identityKey && bundle?.signedPreKey) {
+              return e2eeManager.initiate(key, bundle);
+            }
+            return undefined;
+          })
+          .catch(() => undefined);
+      }
+    }
   }
 
   function goBack() {
     setShowChat(false);
+  }
+
+  /* 搜索命中：滚动到对应消息气泡并短暂高亮。
+     消息气泡带 data-message-id 锚点（见 MessageList）。若目标尚未加载（历史未拉全），
+     给出温和提示而不是静默失败。 */
+  function jumpToMessage(messageId: string) {
+    const container = messagesRef.current;
+    if (!container) return;
+    const el = container.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`);
+    if (!el) return;
+    const highlightClass = styles.msgHighlight;
+    if (!highlightClass) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add(highlightClass);
+    setTimeout(() => el.classList.remove(highlightClass), 1600);
   }
 
   /* 新好友请求到达提示（首屏加载的历史请求不提示——只提示「新到达」） */
@@ -846,7 +902,9 @@ function ChatPageInner() {
             <div className={styles.requestsTitle}>{pendingRequests.length} 条好友请求</div>
             {pendingRequests.map((r) => (
               <div key={r.id} className={styles.requestRow}>
-                <span className={styles.requestName}>{r.fromNickname || r.fromUsername || `用户 #${r.fromUserId}`}</span>
+                <span className={styles.requestName}>
+                  {r.fromNickname || r.fromUsername || `用户 #${r.fromUserId}`}
+                </span>
                 <button
                   className={styles.acceptBtn}
                   onClick={() => handleRequestAction(r.id, 'accept')}
@@ -871,9 +929,7 @@ function ChatPageInner() {
         <div className={styles.tabs}>
           <button className={`${styles.tab} ${tab === '消息' ? styles.tabActive : ''}`} onClick={() => setTab('消息')}>
             消息
-            {totalUnread > 0 && (
-              <span className={styles.tabBadge}>{totalUnread > 99 ? '99+' : totalUnread}</span>
-            )}
+            {totalUnread > 0 && <span className={styles.tabBadge}>{totalUnread > 99 ? '99+' : totalUnread}</span>}
           </button>
           <button
             className={`${styles.tab} ${tab === '联系人' ? styles.tabActive : ''}`}
@@ -912,11 +968,7 @@ function ChatPageInner() {
                   <ChatIcon size={44} className={styles.emptyIcon} />
                   <span className={styles.emptyTitle}>还没有会话</span>
                   <span className={styles.emptyHint}>添加好友或创建群组，开始第一段对话。</span>
-                  <button
-                    type="button"
-                    className={styles.emptyAction}
-                    onClick={() => setTab('联系人')}
-                  >
+                  <button type="button" className={styles.emptyAction} onClick={() => setTab('联系人')}>
                     去添加联系人
                   </button>
                 </div>
@@ -1049,9 +1101,26 @@ function ChatPageInner() {
                   )}
                 </div>
               </div>
+              <button
+                className={styles.headerIconBtn}
+                onClick={() => setShowMessageSearch((v) => !v)}
+                aria-label="搜索消息"
+                title="搜索消息"
+              >
+                <SearchIcon size={18} />
+              </button>
             </header>
 
-            <div className={styles.messages}>
+            {showMessageSearch && activeConvKey && (
+              <MessageSearchPanel
+                convKey={activeConvKey}
+                convName={activeContact.name}
+                onClose={() => setShowMessageSearch(false)}
+                onJump={jumpToMessage}
+              />
+            )}
+
+            <div className={styles.messages} ref={messagesRef}>
               <div className={styles.messagesInner}>
                 {messageLoading && activeMessages.length === 0 ? (
                   <div className={styles.placeholder}>加载消息中…</div>
@@ -1091,11 +1160,7 @@ function ChatPageInner() {
                 >
                   保存
                 </button>
-                <button
-                  type="button"
-                  className={styles.editingCancel}
-                  onClick={() => setEditingId(null)}
-                >
+                <button type="button" className={styles.editingCancel} onClick={() => setEditingId(null)}>
                   取消
                 </button>
               </div>

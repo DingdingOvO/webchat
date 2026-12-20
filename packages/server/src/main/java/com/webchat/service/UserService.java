@@ -56,8 +56,7 @@ public class UserService {
         if (fromUserId.equals(toUserId)) {
             throw new BusinessException("不能加自己为好友");
         }
-        userRepo.findById(toUserId)
-                .orElseThrow(() -> new BusinessException("用户不存在"));
+        userRepo.findById(toUserId).orElseThrow(() -> new BusinessException("用户不存在"));
         if (friendRepo.existsByUserIdAndFriendId(fromUserId, toUserId)
                 || friendRepo.existsByUserIdAndFriendId(toUserId, fromUserId)) {
             throw new BusinessException("已是好友");
@@ -67,9 +66,10 @@ public class UserService {
         if (existing.isPresent()) {
             switch (existing.get().getStatus()) {
                 case PENDING -> throw new BusinessException("已发送过好友请求");
-                    // 被拒绝后允许重新发起：重置旧请求而不是新建行，历史保持一行一关系。
+                // 被拒绝后允许重新发起：重置旧请求而不是新建行，历史保持一行一关系。
                 case REJECTED -> existing.get().setStatus(FriendRequest.Status.PENDING);
                 case ACCEPTED -> throw new BusinessException("已经是好友");
+                default -> throw new BusinessException("好友请求状态异常");
             }
             requestRepo.save(existing.get());
             return;
@@ -91,8 +91,7 @@ public class UserService {
 
     private com.webchat.dto.FriendRequestDTO toRequestDTO(FriendRequest req) {
         var from =
-                userRepo.findById(req.getFromUserId())
-                        .orElseGet(() -> new User("已注销", "", "已注销"));
+                userRepo.findById(req.getFromUserId()).orElseGet(() -> new User("已注销", "", "已注销"));
         return new com.webchat.dto.FriendRequestDTO(
                 req.getId(),
                 req.getFromUserId(),

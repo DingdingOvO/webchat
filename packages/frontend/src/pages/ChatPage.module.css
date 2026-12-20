@@ -509,7 +509,7 @@
 }
 
 .rowAvatarGroup::after {
-  content: '';
+  content: "";
   position: absolute;
   top: 3px;
   left: 6px;
@@ -619,11 +619,46 @@
 /* ===================== 会话区 ===================== */
 
 .main {
+  position: relative; /* 消息搜索浮层的定位锚点 */
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg);
+}
+
+/* 会话顶栏的搜索按钮：推到最右 */
+.headerIconBtn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.headerIconBtn:hover {
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+
+/* 搜索命中的消息气泡短暂高亮 */
+.msgHighlight {
+  animation: msgFlash 1.6s ease-out;
+}
+@keyframes msgFlash {
+  0%,
+  60% {
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
 }
 
 /* 会话顶栏：与侧栏顶栏同节奏（12/16） */
@@ -673,7 +708,7 @@
 }
 
 .chatAvatarGroup::after {
-  content: '';
+  content: "";
   position: absolute;
   top: 4px;
   left: 8px;
@@ -1203,8 +1238,6 @@
   color: var(--accent);
   border-color: var(--accent);
 }
-
-
 
 /* ===================== 消息编辑 ===================== */
 

@@ -5,8 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.webchat.dto.MessageDTO;
 import com.webchat.kvstore.RedisStateStore;
 import com.webchat.model.User;
+import com.webchat.push.WebPushService;
 import com.webchat.service.AuthService;
 import com.webchat.service.ChatService;
+import com.webchat.service.GroupService;
 import com.webchat.util.BusinessException;
 import com.webchat.util.LogSanitizer;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -38,18 +40,24 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final WebSocketSessionManager sessionManager;
     private final RedisStateStore stateStore;
     private final ObjectMapper mapper;
+    private final WebPushService webPushService;
+    private final GroupService groupService;
 
     public ChatWebSocketHandler(
             AuthService authService,
             ChatService chatService,
             WebSocketSessionManager sessionManager,
             RedisStateStore stateStore,
-            ObjectMapper mapper) {
+            ObjectMapper mapper,
+            WebPushService webPushService,
+            GroupService groupService) {
         this.authService = authService;
         this.chatService = chatService;
         this.sessionManager = sessionManager;
         this.stateStore = stateStore;
         this.mapper = mapper;
+        this.webPushService = webPushService;
+        this.groupService = groupService;
     }
 
     /**
@@ -104,10 +112,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             // 消息 = 全部功能断线」。错误帧同样用于业务拒绝（如越权发群消息）。
             sendErrorFrame(session, reasonOf(ex));
             if (LOG.isWarnEnabled()) {
-                LOG.warn(
-                        "WS 帧处理失败: userId={}, 原因={}",
-                        userId,
-                        LogSanitizer.safe(ex.getMessage()));
+                LOG.warn("WS 帧处理失败: userId={}, 原因={}", userId, LogSanitizer.safe(ex.getMessage()));
             }
         }
     }
@@ -147,7 +152,8 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     }
 
     /** 按协议 type 字段分发到具体处理器。 */
-    private void dispatch(Long userId, WebSocketSession session, Map<String, Object> payload, String type) {
+    private void dispatch(
+            Long userId, WebSocketSession session, Map<String, Object> payload, String type) {
         switch (type) {
             case "p2p", "group" -> handleChatMessage(userId, payload, type);
             case "typing" -> handleTyping(userId, payload);
@@ -223,6 +229,17 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             // 消息已落库，仅推送序列化失败。属于本端编码问题，需要 ERROR 级留痕。
             LOG.error("发送消息失败", ex);
         }
+        // 离线通知：给接收方（群聊=全体成员）推送。Web Push 未配置时内部静默跳过。
+        // 推送失败不影响已成功落库并实时推送的消息。
+        if (GROUP.equals(protoType)) {
+            for (Long memberId : groupService.getGroupMemberIds(receiverId)) {
+                if (!memberId.equals(userId)) {
+                    webPushService.notifyNewMessage(memberId, dto.senderName());
+                }
+            }
+        } else {
+            webPushService.notifyNewMessage(receiverId, dto.senderName());
+        }
     }
 
     @SuppressFBWarnings(
@@ -275,7 +292,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         }
         stateStore.resetUnread(userId, convKey);
         /* 多端同步：read 事件同时广播到该用户的 user: 频道——同一用户的其他端
-           （手机+电脑）收到后同步清徽标。不做这步，一端已读、另一端徽标仍在。 */
+        （手机+电脑）收到后同步清徽标。不做这步，一端已读、另一端徽标仍在。 */
         try {
             String json =
                     mapper.writeValueAsString(
