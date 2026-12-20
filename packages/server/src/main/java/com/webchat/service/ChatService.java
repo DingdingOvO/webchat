@@ -9,6 +9,7 @@ import com.webchat.model.User;
 import com.webchat.repository.MessageRepository;
 import com.webchat.repository.UserRepository;
 import com.webchat.util.BusinessException;
+import com.webchat.util.ForbiddenException;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -106,6 +107,60 @@ public class ChatService {
         stateStore.touchContact(senderId, convKey);
 
         return dto;
+    }
+
+    /**
+     * 读取会话历史（带归属校验）。
+     *
+     * <p>会话历史是参与方的私密数据：调用方不是 p2p 参与者或群成员时必须拒绝，否则任何持有效
+     * token 的用户都能枚举 convKey 遍历他人聊天记录（IDOR）。
+     */
+    public List<MessageDTO> getMessages(String conversationKey, Long currentUserId) {
+        return getMessages(requireAccess(conversationKey, currentUserId));
+    }
+
+    /**
+     * 会话归属校验：先判权限、后查数据，返回归一化后的会话键供查询使用。
+     *
+     * <p>校验必须发生在任何仓储查询之前——否则「查出来是空」容易被误当成「校验通过」，也会对
+     * 无权用户的请求白白消耗数据库资源。
+     *
+     * <p>键在存储层始终是归一化形式（小 id 在前），请求方传乱序键（p2p:2:1）时按归一化键查询，
+     * 否则鉴权通过却查不到任何历史——同一个会话出现「有权限却看不到消息」的假象。
+     */
+    private String requireAccess(String convKey, Long userId) {
+        if (convKey == null || convKey.isBlank()) {
+            throw new BusinessException("会话键格式非法");
+        }
+        if (convKey.startsWith("p2p:")) {
+            String[] parts = convKey.split(":");
+            if (parts.length != 3) {
+                throw new BusinessException("会话键格式非法");
+            }
+            Long idA = parseId(parts[1]);
+            Long idB = parseId(parts[2]);
+            if (!userId.equals(idA) && !userId.equals(idB)) {
+                throw new ForbiddenException("无权访问该会话");
+            }
+            return conversationKey("P2P", idA, idB);
+        }
+        if (convKey.startsWith("group:")) {
+            Long groupId = parseId(convKey.substring("group:".length()));
+            List<Long> members = groupService.getGroupMemberIds(groupId);
+            if (!members.contains(userId)) {
+                throw new ForbiddenException("无权访问该会话");
+            }
+            return "group:" + groupId;
+        }
+        throw new BusinessException("会话键格式非法");
+    }
+
+    private static Long parseId(String raw) {
+        try {
+            return Long.valueOf(raw.trim());
+        } catch (NumberFormatException ex) {
+            throw new BusinessException("会话键格式非法");
+        }
     }
 
     public List<MessageDTO> getMessages(String conversationKey) {

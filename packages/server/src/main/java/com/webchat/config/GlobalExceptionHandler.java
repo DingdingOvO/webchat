@@ -1,6 +1,7 @@
 package com.webchat.config;
 
 import com.webchat.util.BusinessException;
+import com.webchat.util.ForbiddenException;
 import com.webchat.util.LogSanitizer;
 import com.webchat.util.UnauthorizedException;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -37,6 +38,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<?> handleBusiness(BusinessException ex) {
         return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, ex.getMessage()));
+    }
+
+    /** 越权访问不属于自己的资源：身份有效但无权限，应答 403 而不是 400/401。 */
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<?> handleForbidden(ForbiddenException ex) {
+        return ResponseEntity.status(403).body(Map.of(FIELD_ERROR, ex.getMessage()));
     }
 
     /**
