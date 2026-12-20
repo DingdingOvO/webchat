@@ -261,6 +261,28 @@ function ChatPageInner() {
              此前 read 只在「切换会话」时发出，盯着屏幕聊天时未读数永远不更新。 */
           wsSend({ type: 'read', conversationKey: convKey });
         }
+        /* 收到陌生群的消息：别人建的群本地还没加载（群组列表只在首屏拉），
+           会话列表会显示成裸键「group:34」。发现即补拉群组列表。 */
+        if (convKey.startsWith('group:') && !contacts.some((c) => c.key === convKey)) {
+          const token = auth?.token;
+          if (!token) return;
+          apiFetch('/api/groups', {
+            headers: { Authorization: `Bearer ${token}`, 'X-Auth-Token': token },
+          })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((gData: GroupDTO[] | null) => {
+              if (gData) {
+                setGroups(gData);
+                setContacts((prev) => {
+                  /* 只补缺失的群：已有的 p2p/群不重建引用（presence 更新会即时丢失）。 */
+                  const knownKeys = new Set(prev.map((c) => c.key));
+                  const missing = gData.filter((g) => !knownKeys.has(`group:${g.id}`));
+                  return missing.length ? [...prev, ...buildContacts([], missing, userId)] : prev;
+                });
+              }
+            })
+            .catch(() => {});
+        }
       } catch (_err) {
         /* 忽略格式异常的消息 */
       }
