@@ -12,18 +12,18 @@ WebChat 是一款基于 Web 的即时通讯系统，支持实时私聊、群组�
 
 WebChat 是一个全栈即时通讯应用，前端使用 React 19 + TypeScript + Webpack 5，后端基于 Java 26 + Spring Boot 3.5，数据存储采用 MySQL + MongoDB + Redis 三层架构。支持实时私聊、群组聊天、好友管理、在线状态同步等核心功能。
 
-| 指标 | 数值 |
+| 维度 | 数值 |
 |------|------|
 | 存储引擎 | 3 (MySQL + MongoDB + Redis) |
-| API 模块 | 7 |
-| 消息延迟 | < 50ms |
+| API 模块 | 7（auth/users/chat/groups/settings/contacts/health） |
+| 测试 | 前端 149 + 后端 114+ + API 场景 75（持续增长） |
 
 ---
 
 ## 核心功能
 
 ### 💬 实时私聊
-WebSocket 长连接，消息毫秒级推送。支持文字消息，按会话键聚合。
+WebSocket 长连接实时推送（Redis Pub/Sub 总线，多实例一致）。支持文字消息，按会话键聚合。
 
 ### 👥 群组聊天
 创建群组、邀请成员，群内消息通过 Redis Pub/Sub 实时广播。

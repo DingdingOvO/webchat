@@ -167,8 +167,8 @@
   width: 28px;
   height: 28px;
   border-radius: var(--r-full);
-  background: var(--n-200);
-  color: var(--n-700);
+  background: var(--surface-sunken);
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;

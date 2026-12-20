@@ -202,7 +202,8 @@
 }
 
 .article p {
-  color: var(--text-secondary);
+  /* 长文阅读主体用主文字色（≥7:1）：二级灰只有 4.5:1，长文档降对比伤可读性。 */
+  color: var(--text);
   margin: 0 0 var(--s-4);
 }
 
@@ -214,6 +215,7 @@
 }
 
 .article li {
+  color: var(--text);
   margin-bottom: var(--s-1);
 }
 
@@ -363,4 +365,18 @@
   .topbarNav {
     gap: var(--s-3);
   }
+}
+
+/* 当前激活的子章节：左侧侧栏与右侧「本页内容」共用同一语义——文字主色 + 点缀色边线。 */
+.onThisPageItemActive,
+.sidebarItemActive {
+  color: var(--accent);
+  border-left-color: var(--accent);
+}
+
+/* 组标题从静态 span 变为可点链接：保持原视觉，补上可交互的默认行为。 */
+.sidebarGroupTitle {
+  display: block;
+  cursor: pointer;
+  text-decoration: none;
 }

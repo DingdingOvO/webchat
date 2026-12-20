@@ -162,4 +162,17 @@ class ChatServiceSendMessageTest {
         assertThat(saved.getType()).isEqualTo("P2P");
         assertThat(saved.getSenderName()).isEqualTo("alice");
     }
+
+    @Test
+    @DisplayName("超过 4000 字符的消息被拒绝为参数错误，不落库")
+    void oversizedContentIsRejected() {
+        when(userRepo.findById(1L)).thenReturn(java.util.Optional.of(user(1L, "Alice")));
+
+        assertThatThrownBy(
+                        () -> service.sendMessage(1L, 2L, "P2P", "x".repeat(4001)))
+                .isInstanceOf(com.webchat.util.BusinessException.class)
+                .hasMessageContaining("过长");
+
+        verify(msgRepo, never()).save(any());
+    }
 }

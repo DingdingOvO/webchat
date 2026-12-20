@@ -12,7 +12,9 @@ export default function ServerSelectPage() {
   const [error, setError] = useState('');
   const { selectServer } = useServer();
 
-  function handleSubmit(e: React.FormEvent) {
+  const [probing, setProbing] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = url.trim();
     if (!trimmed) {
@@ -20,7 +22,25 @@ export default function ServerSelectPage() {
       return;
     }
     setError('');
+    /* 提交前探活：存了一个连不上的地址后，needsSelection 置 false 就再也没入口可改，
+       用户只能清 localStorage 自救。探活失败就阻止保存。 */
+    setProbing(true);
+    try {
+      const res = await fetch(`${trimmed.replace(/\/$/, '')}/actuator/health`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) {
+        setError(`服务器无响应（HTTP ${res.status}），请确认地址`);
+        setProbing(false);
+        return;
+      }
+    } catch (_err) {
+      setError('无法连接该服务器，请确认地址');
+      setProbing(false);
+      return;
+    }
     selectServer(trimmed);
+    setProbing(false);
   }
 
   return (
@@ -62,8 +82,8 @@ export default function ServerSelectPage() {
             />
           </div>
 
-          <button className={styles.btn} type="submit">
-            连接
+          <button className={styles.btn} type="submit" disabled={probing}>
+            {probing ? '正在检查服务器…' : '连接'}
           </button>
         </form>
 

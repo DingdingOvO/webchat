@@ -74,7 +74,8 @@ module.exports = (env, argv) => {
       proxy: [
         {
           context: ['/api', '/ws/chat'],
-          target: 'http://localhost:8080',
+          // 后端端口可配（BACKEND_PORT）：本地默认 8080；并行/避让场景（如 8090）不必改代码
+          target: `http://localhost:${process.env.BACKEND_PORT || 8080}`,
           ws: true,
         },
       ],

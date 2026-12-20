@@ -7,6 +7,7 @@ import com.webchat.kvstore.RedisStateStore;
 import com.webchat.model.User;
 import com.webchat.service.AuthService;
 import com.webchat.service.ChatService;
+import com.webchat.util.BusinessException;
 import com.webchat.util.LogSanitizer;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.io.IOException;
@@ -94,7 +95,21 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             }
             return;
         }
-        dispatch(userId, payload, type);
+        try {
+            dispatch(userId, session, payload, type);
+        } catch (RuntimeException ex) {
+            // 一帧坏消息绝不杀整条连接：异常退化为错误回执帧，其余功能不受影响。
+            // 之前的实现里，缺失 receiverId 的 NPE / 非数字 receiverId / 非群成员异常
+            // 都会穿透 handleTextMessage，Spring 关闭整个会话——「发一条格式错的
+            // 消息 = 全部功能断线」。错误帧同样用于业务拒绝（如越权发群消息）。
+            sendErrorFrame(session, reasonOf(ex));
+            if (LOG.isWarnEnabled()) {
+                LOG.warn(
+                        "WS 帧处理失败: userId={}, 原因={}",
+                        userId,
+                        LogSanitizer.safe(ex.getMessage()));
+            }
+        }
     }
 
     /** 首帧认证：校验 token 成功后登记会话并广播上线。 */
@@ -132,15 +147,29 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     }
 
     /** 按协议 type 字段分发到具体处理器。 */
-    private void dispatch(Long userId, Map<String, Object> payload, String type) {
+    private void dispatch(Long userId, WebSocketSession session, Map<String, Object> payload, String type) {
         switch (type) {
             case "p2p", "group" -> handleChatMessage(userId, payload, type);
             case "typing" -> handleTyping(userId, payload);
             case "read" -> handleRead(userId, payload);
+            // 心跳帧：客户端定期发送，用于刷新 Redis 在线键的 TTL——
+            // 实例崩溃（不会触发 afterConnectionClosed）后在线状态最迟 2 分钟自动过期。
+            case "ping" -> handlePing(userId, session);
             default -> {
                 if (LOG.isWarnEnabled()) {
                     LOG.warn("未知 WS 消息类型: {}", LogSanitizer.safe(type));
                 }
+            }
+        }
+    }
+
+    private void handlePing(Long userId, WebSocketSession session) {
+        stateStore.setOnline(userId);
+        try {
+            session.sendMessage(new TextMessage("{\"action\":\"pong\"}"));
+        } catch (IOException ex) {
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("回 pong 失败: {}", LogSanitizer.safe(ex.getMessage()));
             }
         }
     }
@@ -158,7 +187,11 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     }
 
     private void handleChatMessage(Long userId, Map<String, Object> payload, String type) {
-        long receiverId = Long.parseLong(payload.get(KEY_RECEIVER_ID).toString());
+        Object receiverObj = payload.get(KEY_RECEIVER_ID);
+        if (receiverObj == null) {
+            throw new BusinessException("消息缺少 receiverId");
+        }
+        long receiverId = Long.parseLong(receiverObj.toString());
         String content = (String) payload.get("content");
         if (content == null || content.isBlank()) {
             return;
@@ -177,11 +210,14 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         MessageDTO dto = chatService.sendMessage(userId, receiverId, protoType, content);
         try {
             String json = mapper.writeValueAsString(Map.of("action", "message", "data", dto));
+            // 所有推送一律走 Redis Pub/Sub：发布方不再直接投递本实例会话，
+            // 由 user:*/group:*/presence 频道的订阅方（各实例上都注册）做本地投递。
+            // 这样 replicas>1 时消息不再「只送到发送方所在实例」，typing/presence 同理。
             if (GROUP.equals(protoType)) {
                 stateStore.publish("group:" + receiverId, json);
             } else {
-                sessionManager.sendToUser(receiverId, json);
-                sessionManager.sendToUser(userId, json);
+                stateStore.publish("user:" + receiverId, json);
+                stateStore.publish("user:" + userId, json);
             }
         } catch (JsonProcessingException ex) {
             // 消息已落库，仅推送序列化失败。属于本端编码问题，需要 ERROR 级留痕。
@@ -193,14 +229,19 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             value = "CRLF_INJECTION_LOGS",
             justification = "本方法内写日志的异常消息均经 LogSanitizer.safe() 转义")
     private void handleTyping(Long userId, Map<String, Object> payload) {
-        long receiverId = Long.parseLong(payload.get(KEY_RECEIVER_ID).toString());
+        Object receiverObj = payload.get(KEY_RECEIVER_ID);
+        if (receiverObj == null) {
+            throw new BusinessException("typing 帧缺少 receiverId");
+        }
+        long receiverId = Long.parseLong(receiverObj.toString());
         String convKey = ChatService.conversationKey(P2P, userId, receiverId);
         stateStore.setTyping(userId, convKey);
         try {
             /* @why 与前端统一为 {action, data} 信封格式，字段收进 data，
-            并补 typing 布尔量便于前端直接显示/隐藏提示。 */
-            sessionManager.sendToUser(
-                    receiverId,
+            并补 typing 布尔量便于前端直接显示/隐藏提示。
+            走 user:{receiverId} 频道跨实例路由（与消息推送同构）。 */
+            stateStore.publish(
+                    "user:" + receiverId,
                     mapper.writeValueAsString(
                             Map.of(
                                     "action",
@@ -255,7 +296,8 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                                             nickname == null ? "" : nickname,
                                             "online",
                                             online)));
-            sessionManager.broadcastToAll(json);
+            // presence 走广播频道跨实例路由，各实例的订阅方负责本地广播。
+            stateStore.publish("presence", json);
         } catch (JsonProcessingException ex) {
             // 在线状态广播失败不阻断主流程，但需留痕以便排查
             // 「部分用户看不到某人上线」这类问题。
@@ -274,5 +316,30 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 LOG.debug("关闭 WS 会话失败: {}", LogSanitizer.safe(ex.getMessage()));
             }
         }
+    }
+
+    /** 一帧处理失败时的错误回执：业务异常回显业务原因，未预期异常回通用文案（不泄漏内部细节）。 */
+    private void sendErrorFrame(WebSocketSession session, String reason) {
+        try {
+            String json =
+                    mapper.writeValueAsString(
+                            Map.of("action", "error", "data", Map.of("reason", reason)));
+            session.sendMessage(new TextMessage(json));
+        } catch (IOException | RuntimeException ex) {
+            // 回执本身失败通常意味着连接已在关闭中，无需处理。
+            if (LOG.isDebugEnabled()) {
+                LOG.debug("发送错误帧失败: {}", LogSanitizer.safe(String.valueOf(ex.getMessage())));
+            }
+        }
+    }
+
+    private static String reasonOf(RuntimeException ex) {
+        if (ex instanceof BusinessException business) {
+            return business.getMessage();
+        }
+        if (ex instanceof NumberFormatException) {
+            return "消息格式错误：receiverId 必须是数字";
+        }
+        return "消息处理失败";
     }
 }

@@ -69,8 +69,7 @@ sudo mongod --dbpath /data/db --fork --logpath /tmp/mongod.log
 ### 2. 启动后端（终端 1）
 
 ```bash
-cd webchat
-mvn clean compile -q
+cd packages/server          # 后端在这里（不要在仓库根跑 mvn——根目录没有 pom）
 mvn spring-boot:run
 # → http://localhost:8080
 ```
@@ -78,9 +77,8 @@ mvn spring-boot:run
 ### 3. 启动前端（终端 2）
 
 ```bash
-cd webchat/frontend
-npm install
-npm run dev
+npm install                 # 依赖在仓库根安装（lockfile 在根）
+npm run dev:frontend
 # → http://localhost:3000
 ```
 

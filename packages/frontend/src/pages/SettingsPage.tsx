@@ -4,6 +4,7 @@ import { ArrowLeftIcon } from '../components/Icons';
 import ThemeToggle from '../components/ThemeToggle';
 import { apiFetch } from '../config/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { useServer } from '../context/ServerContext';
 import styles from './SettingsPage.module.css';
 
 export default function SettingsPage() {
@@ -67,6 +68,10 @@ export default function SettingsPage() {
     }
 
     const reader = new FileReader();
+    /* 读取失败（文件被移动/权限）时必须反馈，否则界面静默卡住、无任何提示。 */
+    reader.onerror = () => {
+      setMsg({ type: 'error', text: '读取图片失败，请重试' });
+    };
     reader.onload = async () => {
       const base64 = reader.result as string;
       setLoading(true);
@@ -130,6 +135,8 @@ export default function SettingsPage() {
     }
   }
 
+  const { resetServer } = useServer();
+
   return (
     <div className={styles.page}>
       <div className={styles.topbar}>
@@ -146,6 +153,17 @@ export default function SettingsPage() {
       )}
 
       <div className={styles.body}>
+        {/* 服务器 */}
+        <section className={styles.section}>
+          <h2 className={styles.sectionTitle}>服务器</h2>
+          <button type="button" className={styles.actionBtn} onClick={resetServer}>
+            更换服务器
+          </button>
+          <p className={styles.sectionHint}>
+            忘掉当前服务器地址并回到选择页——手输错地址后在这里自救，无需清除浏览器数据。
+          </p>
+        </section>
+
         {/* 外观 */}
         <section className={styles.section}>
           <h2 className={styles.sectionTitle}>外观</h2>

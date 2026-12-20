@@ -46,7 +46,15 @@ export function getSavedServerUrl(): string {
   }
 }
 
-/** 保存用户选择的服务器地址。 */
+/** 忘掉已保存的服务器地址（「更换服务器」入口）：下一次启动重新进入选择页。 */
+export function clearServerUrl() {
+  try {
+    localStorage.removeItem(SERVER_URL_KEY);
+  } catch {
+    /* 隐私模式下 localStorage 不可用：静默降级为「本次会话内仍用当前地址」 */
+  }
+}
+
 export function saveServerUrl(url: string): void {
   try {
     localStorage.setItem(SERVER_URL_KEY, normalizeServerUrl(url));

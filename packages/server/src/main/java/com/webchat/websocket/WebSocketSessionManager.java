@@ -1,6 +1,5 @@
 package com.webchat.websocket;
 
-import com.webchat.kvstore.RedisStateStore;
 import com.webchat.util.LogSanitizer;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.util.Map;
@@ -11,7 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
-/** WebSocket 会话管理器：维护 userId → WebSocketSession 映射， 配合 RedisStateStore 做多实例扩展。 */
+/** WebSocket 会话管理器：维护 userId → WebSocketSession 映射（本实例内存态）。 */
 @Component
 public class WebSocketSessionManager {
 
@@ -20,15 +19,8 @@ public class WebSocketSessionManager {
     /** 外层按 userId、内层按 sessionId 索引，支持同一用户多端同时在线。 */
     private final Map<Long, Map<String, WebSocketSession>> sessions = new ConcurrentHashMap<>();
 
-    private final RedisStateStore stateStore;
-
-    public WebSocketSessionManager(RedisStateStore stateStore) {
-        this.stateStore = stateStore;
-    }
-
     public void add(Long userId, String sessionId, WebSocketSession session) {
         sessions.computeIfAbsent(userId, key -> new ConcurrentHashMap<>()).put(sessionId, session);
-        stateStore.bindSession(userId, sessionId);
     }
 
     public void remove(Long userId, String sessionId) {
@@ -36,10 +28,14 @@ public class WebSocketSessionManager {
         if (userSessions != null) {
             userSessions.remove(sessionId);
             if (userSessions.isEmpty()) {
-                sessions.remove(userId);
+                // remove(key, value)：只有外层映射仍指向「这同一个实例」时才移除。
+                // 快速重连场景下，旧会话 A 的清理与重连会话 B 的 add() 并发交错时，
+                // B 可能已经把新条目放进了同一个内层 map（isEmpty 已不成立，不会走到这），
+                // 也可能已在外层挂上一个全新的 map——此时绝不能把 B 的新 map 连带删掉。
+                // 条件移除保证本线程只删除自己清空的那个实例。
+                sessions.remove(userId, userSessions);
             }
         }
-        stateStore.unbindSession(userId, sessionId);
     }
 
     /**

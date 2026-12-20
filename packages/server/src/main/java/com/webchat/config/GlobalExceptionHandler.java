@@ -1,6 +1,7 @@
 package com.webchat.config;
 
 import com.webchat.util.BusinessException;
+import com.webchat.util.ForbiddenException;
 import com.webchat.util.LogSanitizer;
 import com.webchat.util.UnauthorizedException;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -37,6 +38,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<?> handleBusiness(BusinessException ex) {
         return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, ex.getMessage()));
+    }
+
+    /** 越权访问不属于自己的资源：身份有效但无权限，应答 403 而不是 400/401。 */
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<?> handleForbidden(ForbiddenException ex) {
+        return ResponseEntity.status(403).body(Map.of(FIELD_ERROR, ex.getMessage()));
+    }
+
+    /** 限流：连续失败过多等，应答 429 并提示等待。 */
+    @ExceptionHandler(com.webchat.util.RateLimitException.class)
+    public ResponseEntity<?> handleRateLimit(com.webchat.util.RateLimitException ex) {
+        return ResponseEntity.status(429).body(Map.of(FIELD_ERROR, ex.getMessage()));
     }
 
     /**
@@ -77,16 +90,34 @@ public class GlobalExceptionHandler {
             justification = "msg 已经 LogSanitizer.safe() 转义换行与控制字符后再写入日志")
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<?> handleRuntime(RuntimeException ex) {
-        String msg = ex.getMessage();
-        if (msg != null && (msg.contains("未授权") || msg.contains("无效 token"))) {
-            return ResponseEntity.status(401).body(Map.of(FIELD_ERROR, msg));
-        }
-        // 转义后再记录：异常消息可能包含用户可控内容，
-        // 直接写入会被 CRLF 注入伪造日志行。
+        // 兜底分支只给「未预期的服务端故障」：一律 500 + 通用文案。
+        // 原始异常消息可能包含 SQL 片段/类名/文件路径（DB 约束冲突、NPE 路径等），
+        // 直接回传给客户端是信息泄漏，也把 400（客户端错）与 500（服务端错）混为一谈。
+        // 401 的判定交给类型化的 UnauthorizedException 处理器，不再字符串嗅探。
         if (LOG.isWarnEnabled()) {
-            LOG.warn("请求处理失败: {}", LogSanitizer.safe(msg), ex);
+            LOG.warn("请求处理失败: {}", LogSanitizer.safe(ex.getMessage()), ex);
         }
-        return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, msg != null ? msg : "请求失败"));
+        return ResponseEntity.status(500).body(Map.of(FIELD_ERROR, "服务器内部错误"));
+    }
+
+    /** 请求体不可读（JSON 结构/类型错乱）是客户端错误：400 而不是 500。 */
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<?> handleUnreadable(
+            org.springframework.http.converter.HttpMessageNotReadableException ex) {
+        return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, "请求体格式错误"));
+    }
+
+    /** 路径/查询参数类型转换失败（如 id 传了 abc）是客户端错误：400。 */
+    @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<?> handleTypeMismatch(
+            org.springframework.web.method.annotation.MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, "请求参数类型错误"));
+    }
+
+    /** 参数断言失败（如手写校验抛出的 IllegalArgumentException）按 400 对待。 */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<?> handleIllegalArgument(IllegalArgumentException ex) {
+        return ResponseEntity.badRequest().body(Map.of(FIELD_ERROR, "请求参数非法"));
     }
 
     @ExceptionHandler(Exception.class)

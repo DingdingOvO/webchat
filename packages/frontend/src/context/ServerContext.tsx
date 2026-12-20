@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from 'react';
 import { currentServerUrl, needsServerSelection } from '../config/apiClient';
-import { saveServerUrl } from '../config/runtimeConfig';
+import { saveServerUrl, clearServerUrl } from '../config/runtimeConfig';
 
 interface ServerContextValue {
   /** 当前生效的服务器地址；空串表示同源。 */
@@ -9,6 +9,8 @@ interface ServerContextValue {
   needsSelection: boolean;
   /** 用户提交服务器地址后调用：存本地并解除选择页。 */
   selectServer: (url: string) => void;
+  /** 忘掉已存的服务器地址并回到选择页——存错了地址后唯一的自救入口。 */
+  resetServer: () => void;
 }
 
 const ServerContext = createContext<ServerContextValue | null>(null);
@@ -23,7 +25,16 @@ export function ServerProvider({ children }: { children: ReactNode }) {
     setNeedsSelection(false);
   }, []);
 
-  const value = useMemo(() => ({ serverUrl, needsSelection, selectServer }), [serverUrl, needsSelection, selectServer]);
+  const resetServer = useCallback(() => {
+    clearServerUrl();
+    setServerUrl(currentServerUrl());
+    setNeedsSelection(true);
+  }, []);
+
+  const value = useMemo(
+    () => ({ serverUrl, needsSelection, selectServer, resetServer }),
+    [serverUrl, needsSelection, selectServer, resetServer],
+  );
 
   return <ServerContext.Provider value={value}>{children}</ServerContext.Provider>;
 }

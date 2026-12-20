@@ -32,10 +32,18 @@ public class JwtUtil {
     }
 
     public String generateToken(Long userId, String username) {
+        return generateToken(userId, username, 0);
+    }
+
+    /**
+     * 带密码版本签发：修改密码后 bump 版本号，validateToken 比对失败即失效——旧 token 不必等自然过期。
+     */
+    public String generateToken(Long userId, String username, long passwordVersion) {
         Instant now = Instant.now();
         return Jwts.builder()
                 .subject(userId.toString())
                 .claim("username", username)
+                .claim("pv", passwordVersion)
                 // jjwt 0.12 的 issuedAt/expiration 只接受 java.util.Date，
                 // 这是库本身的 API 约束（PMD ReplaceJavaUtilDate 在此属无法规避
                 // 的第三方接口要求）。内部一律走 java.time，仅在边界处转换。
@@ -43,6 +51,18 @@ public class JwtUtil {
                 .expiration(Date.from(now.plusMillis(expirationMs)))
                 .signWith(key)
                 .compact();
+    }
+
+    /** 取出签发时嵌入的密码版本。无该声明（旧格式 token）按 0 对待。 */
+    public long getPasswordVersion(String token) {
+        Object pv =
+                Jwts.parser()
+                        .verifyWith(key)
+                        .build()
+                        .parseSignedClaims(token)
+                        .getPayload()
+                        .get("pv");
+        return pv == null ? 0 : Long.parseLong(pv.toString());
     }
 
     public Long getUserIdFromToken(String token) {

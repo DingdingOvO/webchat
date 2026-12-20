@@ -6,7 +6,10 @@ type WsMessage = Record<string, unknown>;
 
 interface WsContextValue {
   connected: boolean;
-  send: (msg: WsMessage) => void;
+  /** 连接序号：每次「断开后重新连上」自增。消费方据此触发断线窗口的数据补偿（如重拉当前会话）。 */
+  connectionEpoch: number;
+  /** 发送一帧。返回是否真的发出（连接 OPEN 才可能）——调用方据此保留输入内容并提示，而不是无声丢失。 */
+  send: (msg: WsMessage) => boolean;
   subscribe: (action: string, handler: (data: WsMessage) => void) => () => void;
 }
 
@@ -17,6 +20,10 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
   const wsRef = useRef<WebSocket | null>(null);
   const handlersRef = useRef<Map<string, Set<(data: WsMessage) => void>>>(new Map());
   const [connected, setConnected] = useState(false);
+  const [connectionEpoch, setConnectionEpoch] = useState(0);
+  /* 心跳定时器：每 45s 发一帧 ping——刷新服务端在线键 TTL（实例崩溃后状态最迟 2 分钟自动过期），
+     也让代理/负载均衡不因空闲掐掉长连接。 */
+  const heartbeatTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectDelay = useRef(1000); // 指数退避起始 1s
   /* 用 ref 保存最新 token：重连定时器里的闭包要拿「当前」token，
@@ -44,11 +51,19 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       // 首帧认证：连接建立后立即发送 token，服务端认证通过前不处理任何业务帧。
       ws.send(JSON.stringify({ type: 'auth', token }));
       setConnected(true);
+      // 断开后重连成功 → epoch +1，消费方借此重拉断线窗口内错过的数据。
+      setConnectionEpoch((epoch) => epoch + 1);
       reconnectDelay.current = 1000;
       if (reconnectTimer.current) {
         clearTimeout(reconnectTimer.current);
         reconnectTimer.current = null;
       }
+      // 心跳：连接健康期间持续续期在线 TTL；只在 OPEN 时发送
+      heartbeatTimer.current = setInterval(() => {
+        if (wsRef.current === ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'ping' }));
+        }
+      }, 45_000);
     };
 
     ws.onmessage = (e) => {
@@ -65,6 +80,10 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     ws.onclose = () => {
       setConnected(false);
       wsRef.current = null;
+      if (heartbeatTimer.current) {
+        clearInterval(heartbeatTimer.current);
+        heartbeatTimer.current = null;
+      }
       if (!aliveRef.current || !tokenRef.current) return;
       const delay = reconnectDelay.current;
       reconnectDelay.current = Math.min(reconnectDelay.current * 2, 30000); // 指数退避，最大 30s
@@ -82,6 +101,10 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     if (reconnectTimer.current) {
       clearTimeout(reconnectTimer.current);
       reconnectTimer.current = null;
+    }
+    if (heartbeatTimer.current) {
+      clearInterval(heartbeatTimer.current);
+      heartbeatTimer.current = null;
     }
     // 先摘掉 onclose，避免主动断开又触发一次重连
     const ws = wsRef.current;
@@ -106,10 +129,13 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     };
   }, [token, connect, disconnect]);
 
+  /** 返回是否真的发出：断线时返回 false，调用方保留输入内容并提示，而不是无声吞掉。 */
   const send = useCallback((msg: WsMessage) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify(msg));
+      return true;
     }
+    return false;
   }, []);
 
   const subscribe = useCallback((action: string, handler: (data: WsMessage) => void) => {
@@ -122,7 +148,10 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const value = useMemo(() => ({ connected, send, subscribe }), [connected, send, subscribe]);
+  const value = useMemo(
+    () => ({ connected, connectionEpoch, send, subscribe }),
+    [connected, connectionEpoch, send, subscribe]
+  );
 
   return <WsContext.Provider value={value}>{children}</WsContext.Provider>;
 }
