@@ -298,6 +298,22 @@ function ChatPageInner() {
       }
     });
 
+    const unsubRead = subscribe('message-read', (msg) => {
+      try {
+        const data = (msg as { data?: { userId: number; conversationKey: string } }).data;
+        if (!data || data.userId !== userId || !data.conversationKey) return;
+        /* 多端同步：自己另一端已读 → 本端徽标同步清零（事件来自 user: 自己频道） */
+        setUnreadMap((prev) => {
+          if (!prev.has(data.conversationKey)) return prev;
+          const n = new Map(prev);
+          n.delete(data.conversationKey);
+          return n;
+        });
+      } catch {
+        /* 忽略格式异常 */
+      }
+    });
+
     const unsubEdit = subscribe('message-edited', (msg) => {
       try {
         const data = (msg as { data?: { id: string; conversationKey: string; content: string } }).data;
@@ -377,6 +393,7 @@ function ChatPageInner() {
 
     return () => {
       unsub1();
+      unsubRead();
       unsubEdit();
       unsubRecall();
       unsub2();

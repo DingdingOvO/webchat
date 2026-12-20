@@ -103,3 +103,46 @@ class TestEditE2E:
         page_a.wait_for_timeout(600)
         assert page_a.get_by_text("保持原样").count() >= 1, "取消编辑原文保持"
         assert page_a.get_by_text("不该出现的改动").count() == 0, "取消后改动不落库"
+
+class TestMultiDeviceReadSync:
+    def test_read_on_one_device_clears_badge_on_other(self, http, browser):
+        """多端同步：同一用户双设备，一端已读 → 另一端徽标实时清零。"""
+        import time
+
+        a, b = _pair_friends(http)
+        ctx1 = browser.new_context(viewport={"width": 1280, "height": 800})
+        ctx2 = browser.new_context(viewport={"width": 1280, "height": 800})
+        for ctx in (ctx1, ctx2):
+            ctx.add_init_script(
+                "window.localStorage.setItem('webchat_server_url', " + repr(WEB_URL) + ");"
+            )
+        pg1, pg2 = ctx1.new_page(), ctx2.new_page()
+        login_via_ui(pg1, WEB_URL, a["username"], a["password"])
+        login_via_ui(pg2, WEB_URL, a["username"], a["password"])
+
+        from tests.helpers import ws_connect
+        import json as _json
+
+        ws_b = ws_connect(b["token"], BASE_URL)
+        ws_b.send(_json.dumps({"type": "p2p", "receiverId": a["userId"], "content": "多端同步消息"}))
+        time.sleep(1.5)
+        ws_b.close()
+
+        pg1.wait_for_timeout(800)
+        pg2.wait_for_timeout(800)
+        t1 = pg1.evaluate("document.title")
+        assert "(1)" in t1, f"端 1 应有未读角标：{t1}"
+        t2 = pg2.evaluate("document.title")
+        assert "(1)" in t2, f"端 2 应有未读角标：{t2}"
+
+        # 端 1 打开会话（发 read 帧）→ 端 2 徽标实时清零
+        pg1.get_by_role("button", name="联系人", exact=True).click()
+        pg1.get_by_text("Bob", exact=True).first.click()
+        pg1.wait_for_timeout(2000)
+
+        pg2.wait_for_timeout(1500)
+        t2_after = pg2.evaluate("document.title")
+        assert "(1)" not in t2_after, f"端 2 徽标应实时清零：{t2_after}"
+        ctx1.close()
+        ctx2.close()
+

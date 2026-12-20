@@ -110,4 +110,38 @@ class WebSocketSessionManagerTest {
             assertThat(manager.hasSession(u)).as("user %s 全部断开后应离线", u).isFalse();
         }
     }
+
+    @Test
+    @DisplayName("同用户多端：sendToUser 投递全部在线会话（此前只投第一个）")
+    void sendToUserDeliversToAllSessions() throws Exception {
+        WebSocketSessionManager manager = new WebSocketSessionManager();
+        WebSocketSession deviceA = mockSession("deviceA");
+        WebSocketSession deviceB = mockSession("deviceB");
+        manager.add(1L, "deviceA", deviceA);
+        manager.add(1L, "deviceB", deviceB);
+
+        manager.sendToUser(1L, "hello");
+
+        org.mockito.Mockito.verify(deviceA).sendMessage(org.mockito.ArgumentMatchers.any(TextMessage.class));
+        org.mockito.Mockito.verify(deviceB).sendMessage(org.mockito.ArgumentMatchers.any(TextMessage.class));
+    }
+
+    @Test
+    @DisplayName("一端投递失败不阻断另一端（尽力而为）")
+    void deliveryFailureOnOneDeviceDoesNotStopOthers() throws Exception {
+        WebSocketSessionManager manager = new WebSocketSessionManager();
+        WebSocketSession bad = mock(org.springframework.web.socket.WebSocketSession.class);
+        when(bad.getId()).thenReturn("bad");
+        when(bad.isOpen()).thenReturn(true);
+        when(bad.getAttributes()).thenReturn(new java.util.HashMap<>());
+        org.mockito.Mockito.doThrow(new java.io.IOException("broken pipe"))
+                .when(bad).sendMessage(org.mockito.ArgumentMatchers.any(TextMessage.class));
+        WebSocketSession good = mockSession("good");
+        manager.add(1L, "bad", bad);
+        manager.add(1L, "good", good);
+
+        manager.sendToUser(1L, "hello");
+
+        org.mockito.Mockito.verify(good).sendMessage(org.mockito.ArgumentMatchers.any(TextMessage.class));
+    }
 }

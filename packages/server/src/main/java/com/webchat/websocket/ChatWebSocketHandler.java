@@ -270,8 +270,25 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     private void handleRead(Long userId, Map<String, Object> payload) {
         String convKey = (String) payload.get(KEY_CONVERSATION_KEY);
-        if (convKey != null) {
-            stateStore.resetUnread(userId, convKey);
+        if (convKey == null) {
+            return;
+        }
+        stateStore.resetUnread(userId, convKey);
+        /* 多端同步：read 事件同时广播到该用户的 user: 频道——同一用户的其他端
+           （手机+电脑）收到后同步清徽标。不做这步，一端已读、另一端徽标仍在。 */
+        try {
+            String json =
+                    mapper.writeValueAsString(
+                            Map.of(
+                                    "action",
+                                    "message-read",
+                                    "data",
+                                    Map.of("userId", userId, KEY_CONVERSATION_KEY, convKey)));
+            stateStore.publish("user:" + userId, json);
+        } catch (JsonProcessingException ex) {
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("已读事件广播失败: userId={}", userId, ex);
+            }
         }
     }
 

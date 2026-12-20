@@ -234,4 +234,27 @@ class ChatWebSocketHandlerTest {
         handler.afterConnectionClosed(session, new CloseStatus(1000, "normal"));
         verify(stateStore, org.mockito.Mockito.times(1)).setOffline(anyLong());
     }
+
+    // ---------- 多端未读同步 ----------
+
+    @Test
+    @DisplayName("read 帧清未读后向 user: 频道广播 message-read 事件（其他端同步）")
+    void readFrameBroadcastsToOwnDevices() throws Exception {
+        authenticateAs(1L, "Alice");
+        send("{\"type\":\"read\",\"conversationKey\":\"p2p:1:2\"}");
+
+        verify(stateStore).resetUnread(1L, "p2p:1:2");
+        verify(stateStore).publish(eq("user:1"), contains("message-read"));
+    }
+
+    @Test
+    @DisplayName("read 帧缺 conversationKey：不广播不报错")
+    void readFrameWithoutKeyIsIgnored() throws Exception {
+        authenticateAs(1L, "Alice");
+        send("{\"type\":\"read\"}");
+
+        // auth 阶段的 presence 发布不算——只验证不出现 message-read 事件
+        verify(stateStore, org.mockito.Mockito.never())
+                .publish(org.mockito.ArgumentMatchers.anyString(), contains("message-read"));
+    }
 }
