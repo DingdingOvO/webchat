@@ -2,6 +2,7 @@ package com.webchat.controller;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.webchat.dto.EditMessageRequest;
 import com.webchat.dto.ImageMessageRequest;
 import com.webchat.dto.MessageDTO;
 import com.webchat.kvstore.StateStore;
@@ -102,6 +103,19 @@ public class ChatController {
         User me = authentication.authenticate(xAuth, auth);
         chatService.recallMessage(id, me.getId());
         return org.springframework.http.ResponseEntity.ok(Map.of("ok", true));
+    }
+
+    /** 编辑消息：仅发送者本人、2 分钟窗口（窗口与越权由 service 校验）。 */
+    @org.springframework.web.bind.annotation.PutMapping("/messages/{id}")
+    public MessageDTO editMessage(
+            @org.springframework.web.bind.annotation.PathVariable String id,
+            @jakarta.validation.Valid @RequestBody EditMessageRequest body,
+            @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
+                    String xAuth,
+            @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
+                    String auth) {
+        User me = authentication.authenticate(xAuth, auth);
+        return chatService.editMessage(id, me.getId(), body.content());
     }
 
     /** 未读数回填：前端刷新页面后从服务端恢复徽标（此前徽标是纯前端会话态，刷新即丢）。 */

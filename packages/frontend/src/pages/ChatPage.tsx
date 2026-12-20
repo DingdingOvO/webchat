@@ -59,6 +59,9 @@ function ChatPageInner() {
   const [inputText, setInputText] = useState('');
   /* 图片上传中：composer 显示上传态，输入/发送冻结。 */
   const [imageUploading, setImageUploading] = useState(false);
+  /* 编辑中：进入编辑态（气泡变输入框）的消息 id */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
   const [showChat, setShowChat] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
   const [messageLoading, setMessageLoading] = useState(false);
@@ -295,6 +298,26 @@ function ChatPageInner() {
       }
     });
 
+    const unsubEdit = subscribe('message-edited', (msg) => {
+      try {
+        const data = (msg as { data?: { id: string; conversationKey: string; content: string } }).data;
+        if (!data || !data.id || !data.conversationKey) return;
+        setConvMessages((prev) => {
+          const n = new Map(prev);
+          const list = n.get(data.conversationKey) || [];
+          n.set(
+            data.conversationKey,
+            list.map((m) =>
+              m.id === data.id ? { ...m, content: data.content, edited: true } : m,
+            ),
+          );
+          return n;
+        });
+      } catch {
+        /* 忽略格式异常 */
+      }
+    });
+
     const unsubRecall = subscribe('message-recalled', (msg) => {
       try {
         const data = (msg as { data?: { id: string; conversationKey: string } }).data;
@@ -354,6 +377,7 @@ function ChatPageInner() {
 
     return () => {
       unsub1();
+      unsubEdit();
       unsubRecall();
       unsub2();
       unsub3();
@@ -440,6 +464,45 @@ function ChatPageInner() {
     } catch (_err) {
       /* 忽略 */
     }
+  }
+
+  /* ---- 编辑消息（HTTP PUT；与撤回同窗口，归属由后端校验） ---- */
+  async function handleEditSave(messageId: string) {
+    if (!auth) return;
+    const trimmed = editingText.trim();
+    if (!trimmed) {
+      setSearchError('编辑内容不能为空');
+      setTimeout(() => setSearchError(''), 3000);
+      return;
+    }
+    try {
+      const res = await apiFetch(`/api/chat/messages/${encodeURIComponent(messageId)}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${auth.token}`,
+          'X-Auth-Token': auth.token,
+        },
+        body: JSON.stringify({ content: trimmed }),
+      });
+      if (res.ok) {
+        setEditingId(null);
+        // message-edited 事件会经推送总线回来，本地列表自动更新
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setSearchError(data.error || '编辑失败');
+        setTimeout(() => setSearchError(''), 4000);
+      }
+    } catch {
+      setSearchError('网络错误，编辑未保存');
+      setTimeout(() => setSearchError(''), 4000);
+    }
+  }
+
+  function startEdit(m: { id: string | null; content: string }) {
+    if (!m.id) return;
+    setEditingId(m.id);
+    setEditingText(m.content);
   }
 
   /* ---- 撤回消息（HTTP DELETE；窗口与归属由后端校验） ---- */
@@ -918,11 +981,45 @@ function ChatPageInner() {
                     userId={userId}
                     contactType={activeContact.type}
                     onRecall={handleRecall}
+                    onEdit={(m) => startEdit(m)}
                   />
                 )}
               </div>
             </div>
 
+            {editingId && (
+              <div className={styles.editingBar}>
+                <span className={styles.editingLabel}>正在编辑</span>
+                <input
+                  className={styles.editingInput}
+                  value={editingText}
+                  onChange={(e) => setEditingText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleEditSave(editingId);
+                    }
+                    if (e.key === 'Escape') setEditingId(null);
+                  }}
+                  aria-label="编辑内容"
+                />
+                <button
+                  type="button"
+                  className={styles.editingSave}
+                  onClick={() => handleEditSave(editingId)}
+                  disabled={!editingText.trim()}
+                >
+                  保存
+                </button>
+                <button
+                  type="button"
+                  className={styles.editingCancel}
+                  onClick={() => setEditingId(null)}
+                >
+                  取消
+                </button>
+              </div>
+            )}
             <div className={styles.composer}>
               <div className={styles.composerInner}>
                 <input

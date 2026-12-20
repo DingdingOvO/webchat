@@ -12,6 +12,8 @@ interface Props {
   emptyIcon?: boolean;
   /** 撤回自己刚发出的消息（service 校验 2 分钟窗口）。 */
   onRecall?: (messageId: string) => void;
+  /** 编辑自己刚发出的消息（与撤回同窗口）。 */
+  onEdit?: (message: MessageDTO) => void;
 }
 
 /** 相邻消息间隔超过 5 分钟，视为新一轮，重新显示分组头与时间戳 */
@@ -77,7 +79,7 @@ function buildGroups(messages: MessageDTO[], userId: number, contactType: 'p2p' 
   return groups;
 }
 
-function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall }: Props) {
+function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall, onEdit }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => buildGroups(messages, userId, contactType), [messages, userId, contactType]);
 
@@ -132,19 +134,37 @@ function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall }
                     }}
                   />
                 ) : (
-                  m.content
+                  <>
+                    {m.content}
+                    {m.edited && <sup className={styles.editedMark}>已编辑</sup>}
+                  </>
                 )}
-                {/* 自己的消息且在窗口内：显示撤回按钮 */}
-                {m.recalled !== true && g.isMe && onRecall && m.id && withinRecallWindow(m) && (
-                  <button
-                    type="button"
-                    className={styles.recallBtn}
-                    onClick={() => m.id && onRecall(m.id)}
-                    aria-label="撤回消息"
-                    title="撤回（2 分钟内）"
-                  >
-                    撤回
-                  </button>
+                {/* 自己的消息且在窗口内：撤回 + 编辑双入口 */}
+                {m.recalled !== true && g.isMe && m.id && withinRecallWindow(m) && (
+                  <span className={styles.msgActions}>
+                    {onEdit && (
+                      <button
+                        type="button"
+                        className={styles.recallBtn}
+                        onClick={() => m.id && onEdit(m)}
+                        aria-label="编辑消息"
+                        title="编辑（2 分钟内）"
+                      >
+                        编辑
+                      </button>
+                    )}
+                    {onRecall && (
+                      <button
+                        type="button"
+                        className={styles.recallBtn}
+                        onClick={() => m.id && onRecall(m.id)}
+                        aria-label="撤回消息"
+                        title="撤回（2 分钟内）"
+                      >
+                        撤回
+                      </button>
+                    )}
+                  </span>
                 )}
               </div>
             ))}

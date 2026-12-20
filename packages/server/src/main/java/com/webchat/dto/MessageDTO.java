@@ -10,9 +10,23 @@ public record MessageDTO(
         String type,
         String content,
         Instant createdAt,
-        Boolean recalled) {
+        Boolean recalled,
+        Boolean edited) {
 
-    /** 兼容旧调用（未撤回）：recalled 默认 null（读取方按 false 处理）。 */
+    /** 兼容旧调用（未撤回/未编辑）：标记按 null 处理。 */
+    public MessageDTO(
+            String id,
+            Long senderId,
+            String senderName,
+            Long receiverId,
+            String type,
+            String content,
+            Instant createdAt,
+            Boolean recalled) {
+        this(id, senderId, senderName, receiverId, type, content, createdAt, recalled, null);
+    }
+
+    /** 最初的 7 参构造（兼容历史调用点）。 */
     public MessageDTO(
             String id,
             Long senderId,
@@ -21,6 +35,6 @@ public record MessageDTO(
             String type,
             String content,
             Instant createdAt) {
-        this(id, senderId, senderName, receiverId, type, content, createdAt, null);
+        this(id, senderId, senderName, receiverId, type, content, createdAt, null, null);
     }
 }
