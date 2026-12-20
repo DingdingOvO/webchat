@@ -2,6 +2,8 @@
 
 **可自部署的开源即时通讯** · Self-hosted real-time chat (a tiny alternative to Slack/Discord, in a box)
 
+[![English](https://img.shields.io/badge/README-English-teal.svg)](README.md) · [![中文](https://img.shields.io/badge/README-中文-teal.svg)](README.zh.md)
+
 [![CI](https://github.com/DingdingOvO/webchat/actions/workflows/test-matrix.yml/badge.svg)](https://github.com/DingdingOvO/webchat/actions/workflows/test-matrix.yml)
 [![Quality](https://github.com/DingdingOvO/webchat/actions/workflows/quality.yml/badge.svg)](https://github.com/DingdingOvO/webchat/actions/workflows/quality.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-teal.svg)](LICENSE)
@@ -19,10 +21,11 @@
 - 🟢 **在线状态 / 正在输入** — TTL 心跳键，实例崩溃后自动离线，无残留僵尸状态
 - 🔔 **未读徽标** — 服务端计数，刷新页面不丢；切换会话自动已读回执
 - 🖼️ **头像上传** — base64 存储，真实闭环（上传 → 好友侧可见）
+- 🏞️ **图片消息** — 选择/粘贴发送，气泡渲染（HTTP 上传 + 实时推送总线）
 - 📦 **热冷分级存储** — MySQL（元数据）+ MongoDB（消息）+ Redis（热缓存/状态）
 - 🔐 **账号安全** — 登录限流（429）、改密后旧 token 立即失效（密码版本）
 - 🌗 **深浅双主题** — 青绿设计语言，无花哨渐变
-- 📱 **移动端自适应** — 100dvh 满幅布局，双画框并存问题已修
+- 📱 **移动端自适应** — 100dvh 满幅布局；**PWA 可安装**（manifest + service worker，加到主屏即 App）
 - 🛡️ **越权防护** — 会话历史/好友请求/群成员列表全部带归属校验（403 语义）
 
 ## 快速开始
@@ -55,7 +58,7 @@ docker compose up -d --build
 
 ## 测试
 
-**425+ 个自动化测试**，全部行为导向（TDD：先写预期行为的失败测试，再修实现）：
+**430+ 个自动化测试**，全部行为导向（TDD：先写预期行为的失败测试，再修实现）：
 
 | 套件 | 数量 | 内容 |
 |---|---|---|
@@ -85,6 +88,13 @@ pytest tests/api/                        # 75 场景（需运行中的服务）
 
 发现 bug 或想要新功能？[提 issue](https://github.com/DingdingOvO/webchat/issues) 或直接开 PR——
 CI 会跑全部 425 个测试与代码质量门（Checkstyle/PMD/SpotBugs）。
+
+## 社区与保障
+
+- 安全漏洞披露：[SECURITY.md](SECURITY.md)
+- 参与贡献：[CONTRIBUTING.md](CONTRIBUTING.md)（开发环境、测试命令、提交规范）
+
+[![Repobeats](https://repobeats.com/embed?commit=&timezone=Asia%2FShanghai&range=30)](https://repobeats.com)
 
 ## License
 

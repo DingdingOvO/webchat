@@ -36,6 +36,8 @@ class ChatControllerTest {
 
     @MockBean private ChatService chatService;
 
+    @MockBean private com.webchat.kvstore.StateStore stateStore;
+
     @MockBean private AuthenticationSupport authentication;
 
     @Autowired private WebApplicationContext context;

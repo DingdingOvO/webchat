@@ -25,6 +25,7 @@ public class ChatService {
 
     /** 会话类型标识，与前端协议、MessageDoc.type 字段取值保持一致。 */
     private static final String GROUP = "GROUP";
+    private static final String P2P = "P2P";
 
     private final MessageRepository msgRepo;
     private final UserRepository userRepo;
@@ -60,10 +61,46 @@ public class ChatService {
     /** 单条消息内容上限（字符）。挡住超长帧把 WS 缓冲区打爆 / 把 Mongo 文档写成巨无霸。 */
     private static final int CONTENT_MAX_LENGTH = 4000;
 
+    /** 图片消息上限（base64 字符）：512KB 图片 ≈ 680KB base64 文本。走 HTTP 上传不占 WS 帧。 */
+    private static final int IMAGE_MAX_LENGTH = 700_000;
+
+    /** 图片消息 content 必须是 data:image/ 的 base64 Data URL（拒绝外链——防外链追踪与混合内容）。 */
+    private static final String IMAGE_PREFIX = "data:image/";
+
+    /**
+     * 发送图片消息。
+     *
+     * <p>图片走 HTTP POST 而不是 WS 帧：单张图即 ~700KB base64，塞进 WS 会撞 64KB 文本帧
+     * 缓冲（1009 断线）。HTTP 发送 + 推送总线广播事件（与 WS 发文本消息的事件完全同构），
+     * 前端两条路径收敛到同一个 message 事件处理器。
+     */
+    public MessageDTO sendMessageImage(Long senderId, Long receiverId, String type, String content) {
+        if (content == null || !content.startsWith(IMAGE_PREFIX)) {
+            throw new BusinessException("图片消息必须是 base64 图片（data:image/*）");
+        }
+        if (content.length() > IMAGE_MAX_LENGTH) {
+            throw new BusinessException("图片过大，请压缩后发送（上限约 512KB）");
+        }
+        // 协议类型归一化：HTTP 请求体来自前端（"p2p"/"group" 小写），存储层用
+        // "P2P"/"GROUP" 大写。此前图片群消息带着小写 "group" 进 sendMessage，
+        // GROUP.equals(type) 全部失配——不校验成员、未读不计数、会话键走错归一化。
+        String protoType = switch (type == null ? "" : type.toLowerCase()) {
+            case "group" -> GROUP;
+            default -> P2P;
+        };
+        return sendMessage(senderId, receiverId, protoType, content);
+    }
+
+    /** 会话里的图片消息渲染口径：content 以 data:image/ 开头即为图片。 */
+    public static boolean isImageContent(String content) {
+        return content != null && content.startsWith(IMAGE_PREFIX);
+    }
+
     public MessageDTO sendMessage(Long senderId, Long receiverId, String type, String content) {
         String convKey = conversationKey(type, senderId, receiverId);
         User sender = userRepo.findById(senderId).orElseThrow();
-        if (content.length() > CONTENT_MAX_LENGTH) {
+        if (content.length() > CONTENT_MAX_LENGTH
+                && !isImageContent(content)) { // 图片走独立上限
             throw new BusinessException("消息内容过长（上限 4000 字符）");
         }
 

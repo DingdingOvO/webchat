@@ -46,12 +46,20 @@ public class WebSocketSessionManager {
     public WebSocketSession getSession(Long userId) {
         Map<String, WebSocketSession> userSessions = sessions.get(userId);
         if (userSessions == null || userSessions.isEmpty()) {
+            // 诊断级日志：确认「会话不在本实例」与「会话存在但已关闭」的分布
+            if (LOG.isInfoEnabled()) {
+                LOG.info("投递未命中-无会话: userId={}, 本实例登记用户数={}", userId, sessions.size());
+            }
             return null;
         }
-        return userSessions.values().stream()
+        WebSocketSession open = userSessions.values().stream()
                 .filter(WebSocketSession::isOpen)
                 .findFirst()
                 .orElse(null);
+        if (open == null && LOG.isInfoEnabled()) {
+            LOG.info("投递未命中-会话已关: userId={}", userId);
+        }
+        return open;
     }
 
     /**
