@@ -91,6 +91,19 @@ public class ChatController {
         }
     }
 
+    /** 撤回消息：仅发送者本人、2 分钟窗口内（窗口与越权由 service 校验）。 */
+    @org.springframework.web.bind.annotation.DeleteMapping("/messages/{id}")
+    public org.springframework.http.ResponseEntity<?> recall(
+            @org.springframework.web.bind.annotation.PathVariable String id,
+            @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
+                    String xAuth,
+            @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
+                    String auth) {
+        User me = authentication.authenticate(xAuth, auth);
+        chatService.recallMessage(id, me.getId());
+        return org.springframework.http.ResponseEntity.ok(Map.of("ok", true));
+    }
+
     /** 未读数回填：前端刷新页面后从服务端恢复徽标（此前徽标是纯前端会话态，刷新即丢）。 */
     @GetMapping("/unread")
     public Map<String, Long> unread(

@@ -938,6 +938,7 @@
 }
 
 .bubble {
+  position: relative; /* 撤回按钮的定位锚点 */
   padding: var(--s-2) var(--s-3);
   border-radius: var(--r-lg);
   font-size: var(--t-body);
@@ -1177,3 +1178,37 @@
 .emptyAction:hover {
   background: var(--accent-subtle);
 }
+
+/* ===================== 消息撤回 ===================== */
+
+/* 已撤回占位：弱化呈现（斜体 + 三级色），既成事实不需强调 */
+.recalledText {
+  color: var(--text-tertiary);
+  font-style: italic;
+  font-size: var(--t-sm);
+}
+
+/* 撤回按钮：绝对定位在气泡右上角（不改变文本流的可见性与布局） */
+.recallBtn {
+  position: absolute;
+  top: -10px;
+  right: -8px;
+  padding: 1px var(--s-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: var(--t-xs);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease);
+}
+
+.recallBtn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+

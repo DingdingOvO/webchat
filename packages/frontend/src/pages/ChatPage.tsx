@@ -295,6 +295,24 @@ function ChatPageInner() {
       }
     });
 
+    const unsubRecall = subscribe('message-recalled', (msg) => {
+      try {
+        const data = (msg as { data?: { id: string; conversationKey: string } }).data;
+        if (!data || !data.id || !data.conversationKey) return;
+        setConvMessages((prev) => {
+          const n = new Map(prev);
+          const list = n.get(data.conversationKey) || [];
+          n.set(
+            data.conversationKey,
+            list.map((m) => (m.id === data.id ? { ...m, recalled: true, content: '' } : m)),
+          );
+          return n;
+        });
+      } catch {
+        /* 忽略格式异常 */
+      }
+    });
+
     const unsub2 = subscribe('presence', (msg) => {
       const data = msg.data as { userId: number; online: boolean };
       if (!data) return;
@@ -336,6 +354,7 @@ function ChatPageInner() {
 
     return () => {
       unsub1();
+      unsubRecall();
       unsub2();
       unsub3();
       typingTimers.current.forEach((t) => clearTimeout(t));
@@ -420,6 +439,26 @@ function ChatPageInner() {
       }
     } catch (_err) {
       /* 忽略 */
+    }
+  }
+
+  /* ---- 撤回消息（HTTP DELETE；窗口与归属由后端校验） ---- */
+  async function handleRecall(messageId: string) {
+    if (!auth) return;
+    try {
+      const res = await apiFetch(`/api/chat/messages/${encodeURIComponent(messageId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setSearchError(data.error || '撤回失败');
+        setTimeout(() => setSearchError(''), 4000);
+      }
+      // 成功路径：message-recalled 事件会经推送总线回来，本地列表自动更新
+    } catch {
+      setSearchError('网络错误，撤回未完成');
+      setTimeout(() => setSearchError(''), 4000);
     }
   }
 
@@ -874,7 +913,12 @@ function ChatPageInner() {
                 {messageLoading && activeMessages.length === 0 ? (
                   <div className={styles.placeholder}>加载消息中…</div>
                 ) : (
-                  <MessageList messages={activeMessages} userId={userId} contactType={activeContact.type} />
+                  <MessageList
+                    messages={activeMessages}
+                    userId={userId}
+                    contactType={activeContact.type}
+                    onRecall={handleRecall}
+                  />
                 )}
               </div>
             </div>

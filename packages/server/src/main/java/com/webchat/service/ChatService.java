@@ -10,6 +10,7 @@ import com.webchat.repository.MessageRepository;
 import com.webchat.repository.UserRepository;
 import com.webchat.util.BusinessException;
 import com.webchat.util.ForbiddenException;
+import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -96,6 +97,51 @@ public class ChatService {
         return content != null && content.startsWith(IMAGE_PREFIX);
     }
 
+    /** 撤回时间窗口：2 分钟内可反悔，之后「撤回」就变成「编辑历史」了。 */
+    private static final java.time.Duration RECALL_WINDOW = java.time.Duration.ofMinutes(2);
+
+    /**
+     * 撤回消息：仅发送者本人、窗口期内。撤回即清空原文（隐私等价于删除），
+     * 并向会话频道推送 message-recalled 事件（与消息推送同构，双方实时看到「已撤回」）。
+     */
+    public void recallMessage(String messageId, Long currentUserId) {
+        MessageDoc doc =
+                msgRepo.findById(messageId)
+                        .orElseThrow(() -> new BusinessException("消息不存在"));
+        if (Boolean.TRUE.equals(doc.getRecalled())) {
+            throw new BusinessException("消息已撤回");
+        }
+        if (!doc.getSenderId().equals(currentUserId)) {
+            throw new ForbiddenException("只能撤回自己的消息");
+        }
+        if (doc.getCreatedAt() == null
+                || doc.getCreatedAt().isBefore(Instant.now().minus(RECALL_WINDOW))) {
+            throw new BusinessException("超过 2 分钟，无法撤回");
+        }
+        doc.setRecalled(true);
+        doc.setContent("");
+        msgRepo.save(doc);
+
+        try {
+            String json =
+                    mapper.writeValueAsString(
+                            Map.of(
+                                    "action",
+                                    "message-recalled",
+                                    "data",
+                                    Map.of("id", messageId, "conversationKey", doc.getConversationKey())));
+            if (GROUP.equals(doc.getType())) {
+                stateStore.publish("group:" + doc.getReceiverId(), json);
+            } else {
+                stateStore.publish("user:" + doc.getReceiverId(), json);
+                stateStore.publish("user:" + doc.getSenderId(), json);
+            }
+        } catch (JsonProcessingException ex) {
+            // 撤回已落库，仅事件推送失败：留 ERROR（表现为「对方要刷新才看到已撤回」）。
+            LOG.error("撤回事件推送失败: id={}", messageId, ex);
+        }
+    }
+
     public MessageDTO sendMessage(Long senderId, Long receiverId, String type, String content) {
         String convKey = conversationKey(type, senderId, receiverId);
         User sender = userRepo.findById(senderId).orElseThrow();
@@ -123,7 +169,8 @@ public class ChatService {
                         receiverId,
                         type,
                         content,
-                        doc.getCreatedAt());
+                        doc.getCreatedAt(),
+                        null);
 
         try {
             stateStore.pushHotMessage(convKey, mapper.writeValueAsString(dto));
@@ -229,7 +276,8 @@ public class ChatService {
                                                         d.getReceiverId(),
                                                         d.getType(),
                                                         d.getContent(),
-                                                        d.getCreatedAt()),
+                                                        d.getCreatedAt(),
+                                                        d.getRecalled()),
                                         (a, b) -> a,
                                         LinkedHashMap::new));
 

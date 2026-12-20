@@ -10,6 +10,8 @@ interface Props {
   userId: number;
   contactType: 'p2p' | 'group';
   emptyIcon?: boolean;
+  /** 撤回自己刚发出的消息（service 校验 2 分钟窗口）。 */
+  onRecall?: (messageId: string) => void;
 }
 
 /** 相邻消息间隔超过 5 分钟，视为新一轮，重新显示分组头与时间戳 */
@@ -18,6 +20,13 @@ const GROUP_GAP_MS = 5 * 60 * 1000;
 /** 图片消息判定（与后端 ChatService.isImageContent 同口径）：data:image/ 前缀。 */
 function isImageContent(content: string | undefined | null): boolean {
   return typeof content === 'string' && content.startsWith('data:image/');
+}
+
+/** 撤回窗口（与后端 RECALL_WINDOW 一致）：2 分钟内的自己消息显示撤回按钮。 */
+const RECALL_WINDOW_MS = 2 * 60 * 1000;
+
+function withinRecallWindow(message: MessageDTO): boolean {
+  return Date.now() - toMillis(message.createdAt) < RECALL_WINDOW_MS;
 }
 
 /**
@@ -68,7 +77,7 @@ function buildGroups(messages: MessageDTO[], userId: number, contactType: 'p2p' 
   return groups;
 }
 
-function MessageListInner({ messages, userId, contactType, emptyIcon }: Props) {
+function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => buildGroups(messages, userId, contactType), [messages, userId, contactType]);
 
@@ -109,7 +118,9 @@ function MessageListInner({ messages, userId, contactType, emptyIcon }: Props) {
                 key={`${m.createdAt}-${idx}`}
                 className={`${styles.bubble} ${g.isMe ? styles.bubbleMine : styles.bubbleOther}`}
               >
-                {isImageContent(m.content) ? (
+                {m.recalled ? (
+                  <span className={styles.recalledText}>消息已撤回</span>
+                ) : isImageContent(m.content) ? (
                   <img
                     className={styles.msgImage}
                     src={m.content}
@@ -122,6 +133,18 @@ function MessageListInner({ messages, userId, contactType, emptyIcon }: Props) {
                   />
                 ) : (
                   m.content
+                )}
+                {/* 自己的消息且在窗口内：显示撤回按钮 */}
+                {m.recalled !== true && g.isMe && onRecall && m.id && withinRecallWindow(m) && (
+                  <button
+                    type="button"
+                    className={styles.recallBtn}
+                    onClick={() => m.id && onRecall(m.id)}
+                    aria-label="撤回消息"
+                    title="撤回（2 分钟内）"
+                  >
+                    撤回
+                  </button>
                 )}
               </div>
             ))}

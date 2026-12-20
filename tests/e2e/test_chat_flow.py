@@ -67,4 +67,4 @@ def test_user_can_send_message_to_friend(page, http):
     page.get_by_role("button", name="发送", exact=True).click()
 
     # 消息气泡出现
-    page.get_by_text(msg, exact=True).wait_for(state="visible", timeout=TIMEOUT * 1000)
+    page.get_by_text(msg).first.wait_for(state="visible", timeout=TIMEOUT * 1000)
