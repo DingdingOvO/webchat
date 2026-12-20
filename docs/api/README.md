@@ -138,7 +138,8 @@ POST /api/users/friend-requests/{id}/reject
 GET /api/users/contacts
 ```
 
-返回最近交互过的联系人 ID 集合（上限 50 条）。
+返回最近交互过的**会话键**集合（上限 50 条；p2p 键含两个用户 id，群键含群 id），
+按最近活跃时间倒序。
 
 ---
 
@@ -254,11 +255,19 @@ PUT /api/users/profile/password
 
 ## WebSocket
 
-### 连接
+### 连接与认证
 
 ```
-ws://host:port/ws/chat?token=<jwt_token>
+ws://host:port/ws/chat
 ```
+
+认证走**首帧**（token 不进 URL——避免泄漏到代理/网关日志）：
+
+```json
+{ "type": "auth", "token": "<jwt_token>" }
+```
+
+认证失败（伪造/过期 token）或未认证就发业务帧：连接以 **4001** 关闭。
 
 ### 发送消息（Client → Server）
 
@@ -272,42 +281,59 @@ ws://host:port/ws/chat?token=<jwt_token>
 // 输入状态
 { "type": "typing", "receiverId": 2 }
 
-// 已读回执
-{ "type": "read", "conversationKey": "P2P:1-2" }
+// 已读回执（会话键格式见下方说明）
+{ "type": "read", "conversationKey": "p2p:1:2" }
+
+// 心跳（建议每 45s 一次：刷新在线 TTL，也防代理掐空闲连接）
+{ "type": "ping" }
 ```
+
+**会话键（conversationKey）格式**：私聊 `p2p:<小id>:<大id>`（小写、冒号分隔、
+id 归一化排序）；群聊 `group:<群id>`。发送方与接收方同键。
 
 ### 接收消息（Server → Client）
 
+所有推送统一为 `{action, data}` 信封格式：
+
 ```json
-// 新消息
+// 新消息（发送方与接收方都会收到本帧）
 {
   "action": "message",
   "data": {
-    "senderId": 1, "senderName": "爱丽丝",
+    "id": "6b272de9…", "senderId": 1, "senderName": "爱丽丝",
     "receiverId": 2, "type": "P2P",
-    "content": "你好", "conversationKey": "P2P:1-2",
+    "content": "你好",
     "createdAt": "2026-07-07T12:00:00Z"
   }
 }
 
-// 在线状态变更
-{ "action": "online", "userId": 2, "nickname": "鲍勃", "online": true }
+// 在线状态变更（上线/下线都广播）
+{ "action": "presence", "data": { "userId": 2, "nickname": "鲍勃", "online": true } }
 
-// 正在输入
-{ "action": "typing", "userId": 2, "conversationKey": "P2P:1-2" }
+// 正在输入（仅私聊，键为归一化会话键）
+{ "action": "typing", "data": { "userId": 2, "conversationKey": "p2p:1:2", "typing": true } }
+
+// 心跳回执
+{ "action": "pong" }
+
+// 帧级错误回执：一帧坏消息只失败这一帧，连接保持存活
+{ "action": "error", "data": { "reason": "消息缺少 receiverId" } }
 ```
 
 ### WebSocket 事件汇总
 
-| 方向 | Action/Type | 说明 |
+| 方向 | Type/Action | 说明 |
 |------|-------------|------|
-| C→S | `p2p` | 发送私聊消息 |
-| C→S | `group` | 发送群聊消息 |
+| C→S | `auth` | 首帧认证（必经） |
+| C→S | `p2p` / `group` | 发消息（content 上限 4000 字符） |
 | C→S | `typing` | 输入状态提示 |
-| C→S | `read` | 已读回执 |
-| S→C | `message` | 新消息推送 |
-| S→C | `online` | 好友在线/离线通知 |
+| C→S | `read` | 已读回执（清未读） |
+| C→S | `ping` | 心跳（回 pong） |
+| S→C | `message` | 新消息推送（发送方也收到） |
+| S→C | `presence` | 用户上线/下线广播 |
 | S→C | `typing` | 对方正在输入 |
+| S→C | `pong` | 心跳回执 |
+| S→C | `error` | 帧级错误回执（连接不断） |
 
 ---
 
@@ -316,11 +342,12 @@ ws://host:port/ws/chat?token=<jwt_token>
 | 状态码 | 含义 | 说明 |
 |--------|------|------|
 | `200` | 成功 | 请求正常处理 |
-| `400` | 请求参数错误 | 缺少字段、格式错误、用户名重复等 |
-| `401` | 未授权 | Token 缺失或无效 |
-| `404` | 资源不存在 | 用户/群组/好友请求不存在 |
-| `409` | 冲突 | 已发送好友请求、已是好友等 |
-| `500` | 服务器内部错误 | 请查看后端日志 |
+| `400` | 请求参数错误 | 缺少字段、格式错误、会话键非法、业务规则拒绝（重复请求/已是好友等） |
+| `401` | 未授权 | Token 缺失、无效或已随改密失效 |
+| `403` | 越权 | 已登录但访问不属于自己的资源（他人会话历史/他人好友请求/他人群成员表） |
+| `404` | 路径不存在 | 拼错的接口路径 |
+| `429` | 限流 | 连续登录失败（15 分钟窗口 5 次） |
+| `500` | 服务器内部错误 | 通用文案，细节只进日志（不回传内部异常消息） |
 
 错误响应体格式：
 

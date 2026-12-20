@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Contact, GroupDTO, MessageDTO, UserDTO } from '../types';
+import type { GroupDTO, MessageDTO, UserDTO } from '../types';
 import { buildContacts, buildConversations } from './conversations';
 
 /**

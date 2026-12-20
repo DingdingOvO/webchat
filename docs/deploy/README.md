@@ -1,101 +1,28 @@
 # 部署指南
 
-WebChat 提供了 **19 种部署方式**，从本地开发到生产级集群全覆盖。
-完整文档见 [DEPLOY.md](https://github.com/DingdingOvO/webchat/blob/main/DEPLOY.md)。
+WebChat 的部署路径收敛为 **5 条经过验证的方式**（CI 实跑或公网验收），完整步骤见
+[DEPLOY.md](../../DEPLOY.md)。历史上这里曾声称 19 种方式，其中多数从未通过验证或引用
+不存在的文件——已于 2026-12 清扫（issue #88）。
 
 ---
 
 ## 部署方式总览
 
-| 类别 | 方式 | 适用场景 | 复杂度 |
-|------|------|---------|--------|
-| 容器编排 | Docker Compose | 本地测试、单机生产 | ⭐ |
-| 容器编排 | Docker Swarm | 多节点容器集群 | ⭐⭐⭐ |
-| 容器编排 | Kubernetes + Helm | K8s 集群生产部署 | ⭐⭐⭐⭐ |
-| 物理机/VPS | 一键部署脚本 | 裸机/VPS 快速部署 | ⭐ |
-| 物理机/VPS | Systemd | Linux 服务管理 | ⭐⭐ |
-| 物理机/VPS | Ansible | 批量自动化部署 | ⭐⭐⭐ |
-| 云平台 | Fly.io | 全球边缘部署 | ⭐⭐ |
-| 云平台 | Railway | 快速托管 | ⭐ |
-| 云平台 | Render | 基础设施即代码 | ⭐⭐ |
-| 云平台 | Zeabur | 国内友好托管 | ⭐ |
-| 云平台 | Heroku | 传统 PaaS | ⭐⭐ |
-| CI/CD | GitHub Actions | 自动构建+部署 | ⭐⭐⭐ |
+| 方式 | 验证方式 | 适用场景 | 复杂度 |
+|------|----------|---------|--------|
+| Docker Compose（全栈） | CI 端到端实跑 | 本地测试、单机生产 | ⭐ |
+| 仅数据库容器 + 本机前后端 | quickstart 流程 | 本地开发 | ⭐ |
+| Makefile + run_prod.sh（单端口） | 公网全功能验收 | VPS / 最小依赖 | ⭐⭐ |
+| Kubernetes + Kustomize | CI 自动 apply | 集群生产 | ⭐⭐⭐⭐ |
+| Railway（docker builder） | 配置校验 | 一键云部署 | ⭐ |
 
 ---
 
-## Docker 部署
+## 生产前检查清单
 
-### 单机 Docker Compose
-
-```bash
-# 标准部署
-docker compose up -d --build
-
-# 生产优化版（资源限制 + 日志轮转 + 健康检查）
-docker compose -f deploy/scripts/docker-compose-prod.yaml up -d
-
-# 仅数据库（本地开发）
-docker compose -f deploy/scripts/docker-db-only.yaml up -d
-```
-
-### Docker Swarm 多节点
-
-```bash
-docker swarm init
-docker stack deploy -c deploy/swarm/docker-stack.yaml webchat
-```
-
----
-
-## Kubernetes 部署
-
-### Kustomize
-
-```bash
-kubectl apply -k deploy/kubernetes/
-```
-
-### Helm
-
-```bash
-helm upgrade --install webchat deploy/helm/webchat \
-  --namespace webchat --create-namespace
-```
-
----
-
-## VPS 部署
-
-适用于 Ubuntu 20.04+ / CentOS 7+ 裸机或 VPS：
-
-```bash
-git clone https://github.com/DingdingOvO/webchat.git
-cd webchat
-sudo bash deploy/scripts/deploy.sh
-```
-
-脚本自动完成：
-1. 安装 Java 26、MySQL、MongoDB、Redis、Nginx、Certbot
-2. 创建 `webchat` 用户和 `/opt/webchat` 目录
-3. 初始化数据库和表
-4. 安装 Systemd 服务
-5. 配置 Nginx 反向代理 + SSL
-6. 启动所有服务
-
----
-
-## 云平台
-
-### Fly.io
-
-```bash
-fly launch --copy-config --name webchat-app
-fly deploy
-fly postgres create --name webchat-pg
-fly redis create --name webchat-redis
-```
-
-### Railway / Render / Zeabur / Heroku
-
-详见 `deploy/cloud/` 目录下的对应配置文件。
+1. `JWT_SECRET` 已注入强随机值（≥64 字符）
+2. `MYSQL_PASSWORD` 已覆盖默认值
+3. `WEBCHAT_ALLOWED_ORIGINS` 已收敛到你的前端域名（默认 `*` 仅限本地）
+4. 网关是否会改写 `Authorization` 头——若是，前端已用 `X-Auth-Token` 主通道
+   （详见 [DEPLOY_NOTES.md](../DEPLOY_NOTES.md) 的真实事故记录）
+5. 健康检查用 `/actuator/health`，不要用 `/api/auth/me`（受保护端点必 401）
