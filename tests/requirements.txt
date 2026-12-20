@@ -3,3 +3,4 @@
 pytest>=8.0,<10
 requests>=2.31
 playwright>=1.44
+websocket-client>=1.7

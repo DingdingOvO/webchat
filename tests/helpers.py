@@ -42,3 +42,41 @@ def register(http, username: str, password: str = "Passw0rd!", nickname: str | N
     r = http.post(f"{base_url}/api/auth/register", json=payload, timeout=TIMEOUT)
     body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     return r, body
+
+
+def ws_connect(token: str, base_url: str = BASE_URL, timeout: float = 8.0):
+    """建立 WebSocket 连接并完成首帧认证，返回已认证的连接。
+
+    协议（与实现一致，非文档旧写法）：先连 /ws/chat，再发 {type:"auth", token}。
+    认证失败由调用方通过后续 recv 的关闭码（4001）判定。
+    """
+    import json as _json
+
+    from websocket import create_connection
+
+    ws_url = base_url.replace("http://", "ws://", 1) + "/ws/chat"
+    ws = create_connection(ws_url, timeout=timeout)
+    ws.send(_json.dumps({"type": "auth", "token": token}))
+    ws.settimeout(timeout)
+    return ws
+
+
+def ws_recv_json(ws, want_action: str | None = None, content: str | None = None, frames: int = 40):
+    """读帧直到目标 action（可选按 content 过滤），跳过 presence 等噪声帧，返回帧或 None。
+
+    content 过滤用于「发送方也会收到自己消息回环」的推送总线设计：
+    先到的可能是自己发的那条，得继续读直到内容匹配的那帧。
+    """
+    import json as _json
+
+    for _ in range(frames):
+        try:
+            frame = _json.loads(ws.recv())
+        except Exception:
+            return None
+        if want_action is not None and frame.get("action") != want_action:
+            continue
+        if content is not None and content not in str(frame.get("data", {}).get("content", "")):
+            continue
+        return frame
+    return None
