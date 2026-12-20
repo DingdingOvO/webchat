@@ -75,6 +75,8 @@ function ChatPageInner() {
   const searchSeq = useRef(0);
   /* 图片选择 input（隐藏，点按钮触发） */
   const imageInputRef = useRef<HTMLInputElement>(null);
+  /* 文件选择 input（隐藏，点按钮触发） */
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   /* ---- load initial data ---- */
   useEffect(() => {
@@ -480,6 +482,67 @@ function ChatPageInner() {
       }
     } catch (_err) {
       /* 忽略 */
+    }
+  }
+
+  /* ---- 发送文件消息：multipart 上传本体 → 元数据发 /messages/file ---- */
+  async function handleSendFile(file: File) {
+    if (!auth || !activeConvKey) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setSearchError('文件过大（2MB 以内）');
+      setTimeout(() => setSearchError(''), 4000);
+      return;
+    }
+    const isGroup = activeConvKey.startsWith('group:');
+    const receiverId = isGroup
+      ? parseInt(activeConvKey.replace('group:', ''), 10)
+      : activeConvKey.replace('p2p:', '').split(':').map(Number).find((id) => id !== userId)!;
+
+    setImageUploading(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const upRes = await apiFetch('/api/chat/files', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
+        body: form,
+      });
+      if (!upRes.ok) {
+        const data = await upRes.json().catch(() => ({}));
+        setSearchError(data.error || '文件上传失败');
+        setTimeout(() => setSearchError(''), 4000);
+        return;
+      }
+      const meta = (await upRes.json()) as { name: string; size: number; mime: string; storedName: string };
+      const msgRes = await apiFetch('/api/chat/messages/file', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${auth.token}`,
+          'X-Auth-Token': auth.token,
+        },
+        body: JSON.stringify({
+          receiverId,
+          type: isGroup ? 'group' : 'p2p',
+          content: JSON.stringify({
+            kind: 'file',
+            name: meta.name,
+            size: meta.size,
+            mime: meta.mime,
+            storedName: meta.storedName,
+          }),
+        }),
+      });
+      if (!msgRes.ok) {
+        const data = await msgRes.json().catch(() => ({}));
+        setSearchError(data.error || '文件消息发送失败');
+        setTimeout(() => setSearchError(''), 4000);
+      }
+    } catch {
+      setSearchError('网络错误，文件未发送');
+      setTimeout(() => setSearchError(''), 4000);
+    } finally {
+      setImageUploading(false);
     }
   }
 
@@ -1050,6 +1113,16 @@ function ChatPageInner() {
                     if (file) handleSendImage(file);
                   }}
                 />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className={styles.imageInput}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) handleSendFile(file);
+                  }}
+                />
                 <button
                   type="button"
                   className={styles.imageBtn}
@@ -1059,6 +1132,16 @@ function ChatPageInner() {
                   aria-label="发送图片"
                 >
                   <ImageIcon size={18} />
+                </button>
+                <button
+                  type="button"
+                  className={styles.imageBtn}
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={imageUploading}
+                  title="发送文件"
+                  aria-label="发送文件"
+                >
+                  <span style={{ fontSize: 15, lineHeight: '34px' }}>📎</span>
                 </button>
                 <input
                   className={styles.composerField}

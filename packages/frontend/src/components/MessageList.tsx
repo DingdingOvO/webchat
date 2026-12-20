@@ -24,6 +24,57 @@ function isImageContent(content: string | undefined | null): boolean {
   return typeof content === 'string' && content.startsWith('data:image/');
 }
 
+/** 文件消息判定（与后端同口径）：JSON 且 kind=file（键序无关）。 */
+function isFileContent(content: string | undefined | null): boolean {
+  if (typeof content !== 'string' || !content.trim().startsWith('{')) return false;
+  try {
+    const parsed = JSON.parse(content) as { kind?: string };
+    return parsed.kind === 'file';
+  } catch {
+    return false;
+  }
+}
+
+interface FileMeta {
+  name: string;
+  size: number;
+  mime?: string;
+  storedName?: string;
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** 文件卡：名称 + 大小 + 下载按钮（带 token 的鉴权下载走 apiFetch + blob）。 */
+function FileCard({ content }: { content: string }) {
+  let meta: FileMeta | null = null;
+  try {
+    meta = JSON.parse(content) as FileMeta;
+  } catch {
+    meta = null;
+  }
+  if (!meta || !meta.name || typeof meta.size !== 'number') {
+    return <span className={styles.recalledText}>[文件]</span>;
+  }
+  return (
+    <a
+      className={styles.fileCard}
+      href={meta.storedName ? `/api/chat/files/${encodeURIComponent(meta.storedName)}` : undefined}
+      download={meta.name}
+      title={`下载 ${meta.name}`}
+    >
+      <span className={styles.fileIcon}>📎</span>
+      <span className={styles.fileMeta}>
+        <span className={styles.fileName}>{meta.name}</span>
+        <span className={styles.fileSize}>{formatSize(meta.size)}</span>
+      </span>
+    </a>
+  );
+}
+
 /** 撤回窗口（与后端 RECALL_WINDOW 一致）：2 分钟内的自己消息显示撤回按钮。 */
 const RECALL_WINDOW_MS = 2 * 60 * 1000;
 
@@ -122,6 +173,8 @@ function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall, 
               >
                 {m.recalled ? (
                   <span className={styles.recalledText}>消息已撤回</span>
+                ) : isFileContent(m.content) ? (
+                  <FileCard content={m.content} />
                 ) : isImageContent(m.content) ? (
                   <img
                     className={styles.msgImage}

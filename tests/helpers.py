@@ -61,7 +61,7 @@ def ws_connect(token: str, base_url: str = BASE_URL, timeout: float = 8.0):
     return ws
 
 
-def ws_recv_json(ws, want_action: str | None = None, content: str | None = None, frames: int = 40):
+def ws_recv_json(ws, want_action: str | None = None, content: str | None = None, frames: int = 80):
     """读帧直到目标 action（可选按 content 过滤），跳过 presence 等噪声帧，返回帧或 None。
 
     content 过滤用于「发送方也会收到自己消息回环」的推送总线设计：

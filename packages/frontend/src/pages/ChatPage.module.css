@@ -1285,3 +1285,50 @@
 .editingCancel:hover {
   color: var(--text);
 }
+
+/* ===================== 文件消息卡 ===================== */
+
+/* 文件卡：描边行卡（图标 + 名称/大小两行），点击下载 */
+.fileCard {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 180px;
+  max-width: 260px;
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease);
+}
+
+.fileCard:hover {
+  border-color: var(--accent);
+}
+
+.fileIcon {
+  font-size: var(--t-lg);
+  flex-shrink: 0;
+}
+
+.fileMeta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fileName {
+  color: var(--text);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileSize {
+  color: var(--text-tertiary);
+  font-size: var(--t-xs);
+}

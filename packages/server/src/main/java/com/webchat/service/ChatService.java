@@ -97,6 +97,70 @@ public class ChatService {
         return content != null && content.startsWith(IMAGE_PREFIX);
     }
 
+    /** 文件消息 content：元数据 JSON（kind/name/size/mime），本体经 HTTP 上传。
+     * 判定用解析而非前缀——JSON 键序不保证（requests/Docker 不同实现顺序不同）。 */
+    private static final String FILE_KIND = "file";
+
+    /** 文件大小上限：2MB（base64 之外的真实文件本体由 HTTP 分开传输）。 */
+    private static final long FILE_MAX_BYTES = 2 * 1024 * 1024;
+
+    /**
+     * 发送文件消息：content 为元数据 JSON（文件本体走 HTTP 上传另存）。
+     * 元数据必须是合法 JSON 且含 name/size（防任意字符串借道 file 通道）。
+     */
+    public MessageDTO sendMessageFile(Long senderId, Long receiverId, String type, String content) {
+        if (!isFileContent(content)) {
+            throw new BusinessException("文件消息必须是元数据 JSON（kind=file）");
+        }
+        Long size = readFileField(content, "size");
+        String name = readFileText(content, "name");
+        if (name == null || name.isBlank() || size == null) {
+            throw new BusinessException("文件消息元数据必须含 name 与 size");
+        }
+        if (size > FILE_MAX_BYTES) {
+            throw new BusinessException("文件过大（上限 2MB）");
+        }
+        String protoType = switch (type == null ? "" : type.toLowerCase()) {
+            case "group" -> GROUP;
+            default -> P2P;
+        };
+        // 元数据 JSON 长度很短，直接复用 sendMessage（内容上限对其不构成约束）
+        return sendMessage(senderId, receiverId, protoType, content);
+    }
+
+    /** 会话里的文件消息渲染口径：JSON 且 kind=file（键序无关）。 */
+    public static boolean isFileContent(String content) {
+        if (content == null || !content.trim().startsWith("{")) {
+            return false;
+        }
+        try {
+            var node = new ObjectMapper().readTree(content);
+            return node.has("kind") && FILE_KIND.equals(node.get("kind").asText());
+        } catch (java.io.IOException ex) {
+            return false;
+        }
+    }
+
+    private static Long readFileField(String json, String field) {
+        try {
+            var node = new ObjectMapper().readTree(json);
+            var value = node.get(field);
+            return value != null && value.canConvertToLong() ? value.longValue() : null;
+        } catch (java.io.IOException ex) {
+            throw new BusinessException("文件消息元数据非法");
+        }
+    }
+
+    private static String readFileText(String json, String field) {
+        try {
+            var node = new ObjectMapper().readTree(json);
+            var value = node.get(field);
+            return value != null && value.isTextual() ? value.textValue() : null;
+        } catch (java.io.IOException ex) {
+            throw new BusinessException("文件消息元数据非法");
+        }
+    }
+
     /** 撤回时间窗口：2 分钟内可反悔，之后「撤回」就变成「编辑历史」了。 */
     private static final java.time.Duration RECALL_WINDOW = java.time.Duration.ofMinutes(2);
 

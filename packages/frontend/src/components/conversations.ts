@@ -38,6 +38,20 @@ export interface Conversation {
   unread: number;
 }
 
+/** 会话列表预览：图片 → [图片]；文件 → [文件] 名称；其余原文。 */
+function previewOf(content: string): string {
+  if (content.startsWith('data:image/')) return '[图片]';
+  if (content.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(content) as { kind?: string; name?: string };
+      if (parsed.kind === 'file') return `[文件] ${parsed.name ?? ''}`.trim();
+    } catch {
+      /* 非对象 JSON 走原文 */
+    }
+  }
+  return content;
+}
+
 export function buildConversations(
   convMessages: Map<string, MessageDTO[]>,
   contacts: Contact[],
@@ -53,10 +67,8 @@ export function buildConversations(
       key,
       name: contact?.name || key,
       type: contact?.type || 'p2p',
-      /* 图片消息在会话列表预览为「[图片]」——base64 全文塞进预览既无用又卡渲染 */
-      lastMessage: last.content.startsWith('data:image/')
-        ? '[图片]'
-        : last.content,
+      /* 图片/文件消息在会话列表预览为占位——base64 与元数据 JSON 塞预览既无用又卡渲染 */
+      lastMessage: previewOf(last.content),
       lastTime: last.createdAt,
       unread: unreadMap.get(key) || 0,
     });
