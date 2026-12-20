@@ -1099,16 +1099,12 @@
 /* 气泡内图片消息：圆角贴气泡，限宽不撑破布局，加载骨架底色 */
 .msgImage {
   display: block;
-  max-width: min(320px, 60cqw);
+  /* 320px 上限 + 气泡组 max-width 68% 的双重约束（容器查询曾使组宽坍缩为 0，弃用） */
+  max-width: min(320px, 100%);
   max-height: 240px;
   border-radius: var(--r-sm);
   object-fit: contain;
   background: var(--surface-sunken);
-}
-
-/* msgGroup 需要成为 max-width 的 cqw 容器（兼容回退 max-width 由外层限制） */
-.msgGroup {
-  container-type: inline-size;
 }
 
 /* 会话列表「[图片]」预览与气泡 word-break（超长 URL 不撑破布局） */
