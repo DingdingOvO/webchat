@@ -2,13 +2,47 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <base href="/" />
   <!-- 运行时配置：必须在 bundle 之前加载，应用启动时读取 window.__WEBCHAT_CONFIG__ -->
   <script src="./config.js"></script>
   <title>WebChat</title>
+
+  <!-- PWA：安装到主屏/桌面所需的全部声明 -->
+  <meta name="theme-color" content="#0d9488" />
+  <meta name="description" content="可自部署的实时聊天：私聊、群聊、在线状态" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="WebChat" />
 </head>
 <body>
   <div id="root"></div>
+  <!-- SW 注册：生产与本地托管（localhost/http）都启用；仅 file:// 协议下浏览器不支持 -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker
+          .register('/sw.js')
+          .then(function (reg) {
+            reg.addEventListener('updatefound', function () {
+              var nw = reg.installing;
+              if (!nw) return;
+              nw.addEventListener('statechange', function () {
+                if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                  window.dispatchEvent(new CustomEvent('webchat-update-available'));
+                }
+              });
+            });
+          })
+          .catch(function (e) {
+            console.warn('SW 注册失败（不影响使用）:', e);
+          });
+      });
+    }
+  </script>
 </body>
 </html>

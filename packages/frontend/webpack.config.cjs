@@ -37,9 +37,9 @@ module.exports = (env, argv) => {
                   options: {
                     modules: {
                       namedExport: false,
-                      localIdentName: isDev
-                        ? '[name]__[local]--[hash:base64:5]'
-                        : '[hash:base64:8]',
+                      // 生产也保留「文件名+语义名」前缀：纯哈希类名让 E2E 的
+                      // [class*=layout] 匹配全部失效，线上排查也无法凭 DOM 定位样式。
+                      localIdentName: '[name]__[local]--[hash:base64:5]',
                     },
                   },
                 },
@@ -62,7 +62,13 @@ module.exports = (env, argv) => {
       }),
       // config.js 需在产物里可被运行时替换（打包时填 serverUrl），原样复制不做处理。
       new CopyWebpackPlugin({
-        patterns: [{ from: 'public/config.js', to: 'config.js' }],
+        patterns: [
+          { from: 'public/config.js', to: 'config.js' },
+          // PWA 资产：manifest + 图标 + service worker 原样进产物
+          { from: 'public/manifest.json', to: 'manifest.json' },
+          { from: 'public/sw.js', to: 'sw.js' },
+          { from: 'public/icons', to: 'icons' },
+        ],
       }),
     ],
     devServer: {

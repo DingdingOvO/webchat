@@ -501,10 +501,24 @@
   --avatar-fg: var(--hue-7-fg);
 }
 
-/* 群组沿用强调色，与个人区分开 */
+/* 群组：青绿系强调色 + 双人叠加视觉（伪元素在主头像后错位叠一个半透明头肩剪影） */
 .rowAvatarGroup {
   --avatar-bg: var(--accent-subtle);
   --avatar-fg: var(--accent);
+  position: relative;
+}
+
+.rowAvatarGroup::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  width: 60%;
+  height: 60%;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  opacity: 0.25;
+  z-index: -1;
 }
 
 .presence {
@@ -591,6 +605,10 @@
 
 /* 空 / 加载 */
 .placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
   padding: var(--s-12) var(--s-4);
   text-align: center;
   font-size: var(--t-sm);
@@ -651,6 +669,20 @@
 .chatAvatarGroup {
   background: var(--accent-subtle);
   color: var(--accent-text);
+  position: relative;
+}
+
+.chatAvatarGroup::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  width: 60%;
+  height: 60%;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  opacity: 0.25;
+  z-index: -1;
 }
 
 .chatMeta {
@@ -1026,4 +1058,122 @@
 
 .msgStack > .bubble:only-child {
   border-end-start-radius: var(--r-lg);
+}
+
+/* ===================== 图片消息支持 ===================== */
+
+/* 隐藏的文件选择 input（点图片按钮触发） */
+.imageInput {
+  display: none;
+}
+
+/* composer 左侧的图片按钮：与发送按钮同视觉层级（描边按钮），上传中禁用态 */
+.imageBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease);
+}
+
+.imageBtn:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.imageBtn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+/* 气泡内图片消息：圆角贴气泡，限宽不撑破布局，加载骨架底色 */
+.msgImage {
+  display: block;
+  max-width: min(320px, 60cqw);
+  max-height: 240px;
+  border-radius: var(--r-sm);
+  object-fit: contain;
+  background: var(--surface-sunken);
+}
+
+/* msgGroup 需要成为 max-width 的 cqw 容器（兼容回退 max-width 由外层限制） */
+.msgGroup {
+  container-type: inline-size;
+}
+
+/* 会话列表「[图片]」预览与气泡 word-break（超长 URL 不撑破布局） */
+.rowPreview,
+.bubble {
+  overflow-wrap: anywhere;
+}
+
+/* ===================== 未读角标与到达提示 ===================== */
+
+/* 消息 tab 上的未读合计角标（与列表徽标同视觉语言） */
+.tabBadge {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  margin-left: var(--s-2);
+  border-radius: var(--r-full);
+  background: var(--danger);
+  color: var(--text-on-accent);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  line-height: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 好友请求到达 toast：短暂浮现（青绿描边，非阻断） */
+.requestToast {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-md);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  font-size: var(--t-sm);
+  animation: toastIn var(--dur-2) var(--ease);
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 空态行动按钮（青绿描边主行动，形成「图标-标题-说明-行动」层次） */
+.emptyAction {
+  margin-top: var(--s-3);
+  padding: var(--s-2) var(--s-5);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--accent);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease);
+}
+
+.emptyAction:hover {
+  background: var(--accent-subtle);
 }

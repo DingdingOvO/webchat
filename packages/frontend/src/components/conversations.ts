@@ -53,7 +53,10 @@ export function buildConversations(
       key,
       name: contact?.name || key,
       type: contact?.type || 'p2p',
-      lastMessage: last.content,
+      /* 图片消息在会话列表预览为「[图片]」——base64 全文塞进预览既无用又卡渲染 */
+      lastMessage: last.content.startsWith('data:image/')
+        ? '[图片]'
+        : last.content,
       lastTime: last.createdAt,
       unread: unreadMap.get(key) || 0,
     });

@@ -56,7 +56,7 @@ def test_user_can_send_message_to_friend(page, http):
     login_via_ui(page, WEB_URL, a["username"], a["password"])
 
     # 刚成为好友还没消息，会话不在「消息」列表，需切到「联系人」tab 点开
-    page.get_by_role("button", name="联系人").click()
+    page.get_by_role("button", name="联系人", exact=True).click()
     page.get_by_text(b_nick, exact=True).first.click()
 
     # 选中会话后出现消息输入框
@@ -64,7 +64,7 @@ def test_user_can_send_message_to_friend(page, http):
     box.wait_for(state="visible", timeout=TIMEOUT * 1000)
     msg = f"你好 E2E {unique('msg')}"
     box.fill(msg)
-    page.get_by_role("button", name="发送").click()
+    page.get_by_role("button", name="发送", exact=True).click()
 
     # 消息气泡出现
     page.get_by_text(msg, exact=True).wait_for(state="visible", timeout=TIMEOUT * 1000)

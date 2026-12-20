@@ -6,9 +6,11 @@ import { buildContacts, buildConversations } from '../components/conversations';
 import {
   AddIcon,
   ArrowLeftIcon,
+  BellIcon,
   ChatIcon,
   CheckmarkIcon,
   DismissIcon,
+  ImageIcon,
   SearchIcon,
   SendIcon,
   SignOutIcon,
@@ -21,6 +23,7 @@ import { useAuth } from '../context/AuthContext';
 import { useWs } from '../context/WebSocketContext';
 import { useIsMobile } from '../hooks/useIsMobile';
 import type { Contact, GroupDTO, MessageDTO, UserDTO } from '../types';
+
 import styles from './ChatPage.module.css';
 
 /* ============ Inner (with WebSocket) ============ */
@@ -54,6 +57,8 @@ function ChatPageInner() {
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [activeConvKey, setActiveConvKey] = useState<string | null>(null);
   const [inputText, setInputText] = useState('');
+  /* 图片上传中：composer 显示上传态，输入/发送冻结。 */
+  const [imageUploading, setImageUploading] = useState(false);
   const [showChat, setShowChat] = useState(false);
   const [dataLoading, setDataLoading] = useState(true);
   const [messageLoading, setMessageLoading] = useState(false);
@@ -65,6 +70,8 @@ function ChatPageInner() {
   /* 搜索防抖：300ms 内的连续击键只发最后一次；过期请求用递增序号丢弃，避免旧响应覆盖新结果。 */
   const searchDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchSeq = useRef(0);
+  /* 图片选择 input（隐藏，点按钮触发） */
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   /* ---- load initial data ---- */
   useEffect(() => {
@@ -238,7 +245,7 @@ function ChatPageInner() {
   useEffect(() => {
     const unsub1 = subscribe('message', (msg) => {
       try {
-        const data = msg.data as MessageDTO;
+        const data = (msg as { data?: MessageDTO }).data;
         if (!data || typeof data.senderId !== 'number') return;
         const convKey =
           data.type === 'P2P'
@@ -416,6 +423,58 @@ function ChatPageInner() {
     }
   }
 
+  /* ---- 发送图片消息（HTTP 路径：~700KB base64 塞不进 64KB WS 帧） ---- */
+  async function handleSendImage(file: File) {
+    if (!auth || !activeConvKey) return;
+    const isGroup = activeConvKey.startsWith('group:');
+    const receiverId = isGroup
+      ? parseInt(activeConvKey.replace('group:', ''), 10)
+      : activeConvKey
+          .replace('p2p:', '')
+          .split(':')
+          .map(Number)
+          .find((id) => id !== userId)!;
+    if (file.size > 512_000) {
+      setSearchError('图片过大（512KB 以内），请压缩后发送');
+      setTimeout(() => setSearchError(''), 4000);
+      return;
+    }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    }).catch(() => null);
+    if (!dataUrl) {
+      setSearchError('读取图片失败，请重试');
+      setTimeout(() => setSearchError(''), 4000);
+      return;
+    }
+    setImageUploading(true);
+    try {
+      const res = await apiFetch('/api/chat/messages/image', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${auth.token}`,
+          'X-Auth-Token': auth.token,
+        },
+        body: JSON.stringify({ receiverId, type: isGroup ? 'group' : 'p2p', content: dataUrl }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setSearchError(data.error || '图片发送失败');
+        setTimeout(() => setSearchError(''), 4000);
+      }
+      // 成功路径：message 事件会经推送总线回来，本地列表自动更新（与 WS 文本同构）
+    } catch {
+      setSearchError('网络错误，图片未发送');
+      setTimeout(() => setSearchError(''), 4000);
+    } finally {
+      setImageUploading(false);
+    }
+  }
+
   /* ---- send message ---- */
   function handleSend() {
     const trimmed = inputText.trim();
@@ -444,6 +503,45 @@ function ChatPageInner() {
     [convMessages, contacts, unreadMap],
   );
 
+  /* 未读总数 → document.title 角标；页面失焦时发系统通知。
+     通知只在「页面不可见」时发——看着聊天界面还弹通知是骚扰不是提醒。 */
+  const totalUnread = useMemo(
+    () => conversations.reduce((sum, c) => sum + c.unread, 0),
+    [conversations],
+  );
+  useEffect(() => {
+    document.title = totalUnread > 0 ? `(${totalUnread}) WebChat` : 'WebChat';
+  }, [totalUnread]);
+
+  useEffect(() => {
+    const notify = (title: string, body: string) => {
+      if (document.visibilityState === 'visible') return; // 看着界面时不打扰
+      if (!('Notification' in window)) return;
+      if (Notification.permission === 'granted') {
+        try {
+          new Notification(title, { body, icon: '/icons/icon-192.png' });
+        } catch {
+          /* 通知构造失败（SW 环境差异）不影响主流程 */
+        }
+      }
+    };
+    const onMessage = (msg: Record<string, unknown>) => {
+      try {
+        const data = (msg as { data?: MessageDTO }).data;
+        if (!data || typeof data.senderId !== 'number' || data.senderId === userId) return;
+        notify(
+          `新消息 · ${data.senderName}`,
+          data.type === 'P2P' ? String(data.content).slice(0, 40) : '群消息',
+        );
+      } catch {
+        /* 忽略 */
+      }
+    };
+    const unsub = subscribe('message', onMessage);
+    return unsub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- subscribe 稳定引用
+  }, [subscribe, userId]);
+
   const activeContact = contacts.find((c) => c.key === activeConvKey);
   const activeMessages = activeConvKey ? convMessages.get(activeConvKey) || [] : [];
 
@@ -455,6 +553,23 @@ function ChatPageInner() {
   function goBack() {
     setShowChat(false);
   }
+
+  /* 新好友请求到达提示（首屏加载的历史请求不提示——只提示「新到达」） */
+  const knownRequestIds = useRef<Set<number>>(new Set());
+  const [requestToast, setRequestToast] = useState<string | null>(null);
+  useEffect(() => {
+    const fresh = pendingRequests.filter((r) => !knownRequestIds.current.has(r.id));
+    for (const r of pendingRequests) knownRequestIds.current.add(r.id);
+    if (fresh.length > 0 && knownRequestIds.current.size > fresh.length) {
+      const r = fresh[0];
+      if (r) {
+        setRequestToast(`${r.fromNickname || r.fromUsername || '新用户'} 请求加你为好友`);
+        const t = setTimeout(() => setRequestToast(null), 5000);
+        return () => clearTimeout(t);
+      }
+    }
+    return undefined;
+  }, [pendingRequests]);
 
   const sortedFriends = useMemo(() => {
     /* 按显示名排序：用户看到的是 nickname，按 username 排序会让列表顺序与标签不符。 */
@@ -537,6 +652,13 @@ function ChatPageInner() {
           </div>
         )}
 
+        {requestToast && (
+          <div className={styles.requestToast}>
+            <BellIcon size={14} />
+            <span>{requestToast}</span>
+          </div>
+        )}
+
         {pendingRequests.length > 0 && (
           <div className={styles.requests}>
             <div className={styles.requestsTitle}>{pendingRequests.length} 条好友请求</div>
@@ -567,6 +689,9 @@ function ChatPageInner() {
         <div className={styles.tabs}>
           <button className={`${styles.tab} ${tab === '消息' ? styles.tabActive : ''}`} onClick={() => setTab('消息')}>
             消息
+            {totalUnread > 0 && (
+              <span className={styles.tabBadge}>{totalUnread > 99 ? '99+' : totalUnread}</span>
+            )}
           </button>
           <button
             className={`${styles.tab} ${tab === '联系人' ? styles.tabActive : ''}`}
@@ -602,9 +727,16 @@ function ChatPageInner() {
             {tab === '消息' &&
               (conversations.length === 0 ? (
                 <div className={styles.placeholder}>
-                  还没有会话
-                  <br />
-                  去「联系人」开始聊天
+                  <ChatIcon size={44} className={styles.emptyIcon} />
+                  <span className={styles.emptyTitle}>还没有会话</span>
+                  <span className={styles.emptyHint}>添加好友或创建群组，开始第一段对话。</span>
+                  <button
+                    type="button"
+                    className={styles.emptyAction}
+                    onClick={() => setTab('联系人')}
+                  >
+                    去添加联系人
+                  </button>
                 </div>
               ) : (
                 conversations.map((conv) => (
@@ -750,10 +882,40 @@ function ChatPageInner() {
             <div className={styles.composer}>
               <div className={styles.composerInner}>
                 <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  className={styles.imageInput}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = ''; // 同一文件可重复选择
+                    if (file) handleSendImage(file);
+                  }}
+                />
+                <button
+                  type="button"
+                  className={styles.imageBtn}
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={imageUploading}
+                  title="发送图片"
+                  aria-label="发送图片"
+                >
+                  <ImageIcon size={18} />
+                </button>
+                <input
                   className={styles.composerField}
                   type="text"
-                  placeholder="输入消息…"
+                  placeholder={imageUploading ? '图片发送中…' : '输入消息…'}
+                  disabled={imageUploading}
                   value={inputText}
+                  onPaste={(e) => {
+                    /* 粘贴图片直接发送——聊天场景高频路径 */
+                    const file = Array.from(e.clipboardData?.files || [])[0];
+                    if (file && file.type.startsWith('image/')) {
+                      e.preventDefault();
+                      handleSendImage(file);
+                    }
+                  }}
                   onChange={(e) => {
                     setInputText(e.target.value);
                     // 输入中提示：仅 P2P 会话有效（后端 typing 按 p2p 会话键分发），3 秒节流避免刷屏。

@@ -87,7 +87,7 @@ class TestFrameLevelTolerance:
         ws.send(json.dumps({"type": "unknown-type", "whatever": 1}))
         time.sleep(0.3)
         ws.send(json.dumps({"type": "ping"}))
-        assert ws_recv_json(ws, "pong") is not None
+        assert ws_recv_json(ws, "pong", frames=80) is not None
         ws.close()
 
     def test_oversized_content_returns_error_frame(self, new_user):
@@ -105,7 +105,7 @@ class TestHeartbeat:
         """心跳帧有 pong 回执（前端 45s 心跳的依赖）。"""
         ws = ws_connect(new_user["token"], BASE_URL)
         ws.send(json.dumps({"type": "ping"}))
-        assert ws_recv_json(ws, "pong") is not None
+        assert ws_recv_json(ws, "pong", frames=80) is not None
         ws.close()
 
     def test_ping_refreshes_online_ttl(self, http, new_user):

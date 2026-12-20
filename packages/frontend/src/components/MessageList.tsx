@@ -15,6 +15,11 @@ interface Props {
 /** 相邻消息间隔超过 5 分钟，视为新一轮，重新显示分组头与时间戳 */
 const GROUP_GAP_MS = 5 * 60 * 1000;
 
+/** 图片消息判定（与后端 ChatService.isImageContent 同口径）：data:image/ 前缀。 */
+function isImageContent(content: string | undefined | null): boolean {
+  return typeof content === 'string' && content.startsWith('data:image/');
+}
+
 /**
  * 把扁平消息切成「组」。
  *
@@ -104,7 +109,20 @@ function MessageListInner({ messages, userId, contactType, emptyIcon }: Props) {
                 key={`${m.createdAt}-${idx}`}
                 className={`${styles.bubble} ${g.isMe ? styles.bubbleMine : styles.bubbleOther}`}
               >
-                {m.content}
+                {isImageContent(m.content) ? (
+                  <img
+                    className={styles.msgImage}
+                    src={m.content}
+                    alt="图片消息"
+                    loading="lazy"
+                    onError={(e) => {
+                      // 脏数据（外链/损坏 base64）退化为占位文本，不渲染破图图标
+                      (e.target as HTMLImageElement).style.display = 'none';
+                    }}
+                  />
+                ) : (
+                  m.content
+                )}
               </div>
             ))}
           </div>
