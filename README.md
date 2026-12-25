@@ -17,7 +17,7 @@
 
 ## 为什么选择 WebChat
 
-- **真正可自部署**：MySQL + MongoDB + Redis 全部编排进单个 Compose，无需额外安装；也支持 VPS 单端口 / K8s / Helm / Railway。
+- **真正可自部署**：MySQL + MongoDB + Redis 全部编排进单个 Compose，CI 实跑起停；另提供 VPS 单端口 / K8s / Helm / Railway 配置模板（未逐一验证）。
 - **实时且健壮**：WebSocket + Redis Pub/Sub 推送总线，多实例部署行为一致；断线重连退避、心跳保活、崩溃后在线状态自动过期。
 - **隐私可控**：支持端到端加密（X3DH + 对称棘轮，服务端只见密文）、撤回（等价于删除）、越权防护（403 语义）。
 - **现代体验**：深浅双主题、PWA 可安装、移动端满幅布局、正在输入、未读徽标、多端同步、离线通知。
@@ -41,7 +41,7 @@
 git clone https://github.com/DingdingOvO/webchat.git
 cd webchat
 docker compose up -d --build
-# 健康检查就绪后访问 http://localhost:8080 —— 注册即用
+# 健康检查就绪后访问 http://localhost:3000 —— 注册即用
 ```
 
 三个数据库都在 Compose 里，无需另装。其他部署路径见 [DEPLOY.md](DEPLOY.md)。
@@ -59,7 +59,7 @@ docker compose up -d --build
 | 前端 | React 19 · TypeScript · Webpack 5 · CSS Modules · Vitest |
 | 后端 | Java 26 · Spring Boot 3.5 · WebSocket · JWT · Maven |
 | 存储 | MySQL 8 · MongoDB 8 · Redis 7 |
-| 部署 | Docker Compose · Kubernetes · Helm · Nginx · Railway |
+| 部署 | Docker Compose（CI 实跑）· Kubernetes / Helm / Nginx / Railway（模板） |
 | 安全 | Web Crypto（X25519 / AES-GCM / HKDF）· Web Push（VAPID） |
 
 架构与数据流详见 [docs/tech/README.md](docs/tech/README.md)。
@@ -81,7 +81,7 @@ docker compose up -d --build
 
 - [快速开始](docs/quickstart/README.md) · [API 参考](docs/api/README.md)（含 WebSocket 协议）
 - [架构概览](docs/overview/README.md) · [设计语言](docs/design/README.md)
-- [部署指南](DEPLOY.md) · [生产实战笔记](docs/DEPLOY_NOTES.md)
+- [部署指南](DEPLOY.md) · [单端口代理踩坑记录](docs/DEPLOY_NOTES.md)
 - [客户端打包（桌面/手机）](docs/CLIENTS.md) · [Web Push 配置](docs/PUSH.md) · [端到端加密](docs/E2EE.md)
 
 ## Roadmap

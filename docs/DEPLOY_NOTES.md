@@ -1,18 +1,7 @@
-# WebChat 外网部署说明
+# 单端口代理踩坑记录
 
-## 分享链接
-
-https://afaa6b138c1465e70.app.workbuddy.host
-
-## 测试账号
-
-| 用户名 | 密码 | 昵称 |
-| --- | --- | --- |
-| demo | demo1234 | 演示用户 |
-| alice | 1234 | 爱丽丝 |
-| bob | 1234 | 鲍勃 |
-
-预置群组：**产品讨论组**（3 人）
+> 本文记录 `scripts/serve.py` 单端口代理在带网关环境下遇到的两个真实问题与修复，
+> 供自行部署时参考。不附带任何公网地址、演示账号或验收声明。
 
 ## 架构
 
@@ -35,7 +24,7 @@ https://afaa6b138c1465e70.app.workbuddy.host
 
 - 后端所有受保护接口接收 `X-Auth-Token`，优先于 `Authorization` 解析
   （`extractToken(xAuth, auth)`，见各 Controller）。
-- 前端 14 处请求同时发送 `Authorization: Bearer <token>` 与 `X-Auth-Token: <token>`。
+- 前端所有受保护请求（`apiFetch`）同时发送 `Authorization: Bearer <token>` 与 `X-Auth-Token: <token>`。
 - `scripts/serve.py` 的 HTTP 代理**必须透传** `X-Auth-Token`，否则修复失效。
 
 > 后续若新增受保护接口或新的 fetch 调用，记得同样带上 `X-Auth-Token`。
@@ -74,14 +63,8 @@ Parse Error: Data after `Connection: close`
 
 依赖中间件（MySQL 3306 / MongoDB 27017 / Redis 6379）需先启动。
 
-## 已验证项（公网端到端）
+## 相关代码
 
-- [x] 首页 / 静态资源 / SPA 路由回退
-- [x] 注册、登录、`/api/auth/me`
-- [x] 好友列表、群列表、pending 好友请求
-- [x] 历史消息读取（Redis 热缓存 → MongoDB 回源）
-- [x] 浏览器登录 → 会话列表渲染 → 打开群会话 → 发送消息
-- [x] WebSocket `wss://` 经网关建立
-- [x] P2P 实时投递（demo → alice）
-- [x] 消息持久化（接口回读确认）
-- [x] 浏览器控制台零错误
+- `scripts/serve.py`：单端口静态托管 + HTTP 反代 + WebSocket 隧道
+- `scripts/run_prod.sh`：后端与单端口代理的启动脚本
+- `AuthenticationSupport#extractToken(xAuth, auth)`：优先解析 `X-Auth-Token`

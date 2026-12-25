@@ -15,7 +15,7 @@
 
 ## 为什么选择 WebChat
 
-- **真正可自部署**：MySQL + MongoDB + Redis 全部编排进单个 Compose，也支持 K8s / Helm / 单端口 VPS。
+- **真正可自部署**：MySQL + MongoDB + Redis 全部编排进单个 Compose，CI 实跑起停；另提供 K8s / Helm / 单端口 VPS 等配置模板（未逐一验证）。
 - **实时且健壮**：WebSocket + Redis Pub/Sub，多实例行为一致；断线重连退避、心跳保活、崩溃自动离线。
 - **隐私可控**：端到端加密（X3DH + 棘轮，服务端只见密文）、撤回等价于删除、越权防护。
 - **现代体验**：深浅双主题、PWA、移动端满幅、正在输入、未读徽标、多端同步、离线通知。
@@ -38,7 +38,7 @@
 ```bash
 git clone https://github.com/DingdingOvO/webchat.git
 cd webchat && docker compose up -d --build
-# 就绪后访问 http://localhost:8080，注册即用
+# 就绪后访问 http://localhost:3000，注册即用
 ```
 
 其他部署路径见 [DEPLOY.md](DEPLOY.md)。

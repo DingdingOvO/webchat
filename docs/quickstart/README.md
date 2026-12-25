@@ -48,7 +48,7 @@ docker compose logs -f
 open http://localhost:3000
 ```
 
-更多部署方式（Kubernetes、Helm、Swarm、Ansible、VPS 等 19 种）见 [DEPLOY.md](https://github.com/DingdingOvO/webchat/blob/main/DEPLOY.md)。
+其他部署方式（VPS 单端口、Kubernetes/Helm、Railway、Nginx 反代等，均为配置模板、未逐一验证）见 [DEPLOY.md](../../DEPLOY.md)。
 
 ---
 

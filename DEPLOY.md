@@ -1,29 +1,28 @@
 # WebChat 部署指南
 
-> 本文只保留**经过验证、随仓库 CI 演进**的部署路径。历史上这里曾罗列「19 种部署方式」，
-> 其中 7 种引用了不存在的文件或安装不存在的包、4 种属于重复注水——已于 2026-12 清扫，
-> 过程记录见 issue #88。每条路径标注了它被谁验证（CI = GitHub Actions 实跑；公网 = 真实
-> 公网部署并完成全功能验收）。
+> 本页只列仓库里**确有其配置文件**的部署方式，并如实标注验证程度。
+> 没有 CI 实跑或实测记录的路径一律标为「仅配置模板，未验证」，不冒充"已验证"。
+> 历史上曾罗列大量部署方式（含引用不存在文件的条目），已全部移除。
 
 ## 路径总览
 
-| # | 路径 | 验证方式 | 适合 |
-|---|------|----------|------|
-| 1 | Docker Compose（全栈） | CI（test-matrix 每次跑） | 一台机器 5 分钟起步 |
-| 2 | 仅数据库容器 + 本机前后端 | quickstart 手动启动 | 本地开发 |
-| 3 | Makefile + scripts/run_prod.sh（单端口公网） | 公网全功能验收 | VPS / 最小依赖部署 |
-| 4 | Kubernetes + Kustomize | CI（ci-cd 自动 apply） | 集群 |
-| 5 | Railway（builder=docker） | 配置校验 | 一键云部署 |
+| # | 路径 | 仓库内对应文件 | 验证程度 |
+|---|------|----------------|----------|
+| 1 | Docker Compose（全栈） | `docker-compose.yaml`、`Dockerfile`、`packages/frontend/Dockerfile` | CI 实跑（`test-matrix.yml` 用它跑接口/E2E 测试） |
+| 2 | 仅数据库容器 + 本机前后端 | `deploy/scripts/docker-db-only.yaml` | 本地开发流程，手动启动可复现 |
+| 3 | VPS 单端口（Makefile + `run_prod.sh`） | `Makefile`、`scripts/run_prod.sh`、`scripts/serve.py` | 仅配置模板，未提供自动化验证 |
+| 4 | Kubernetes（Kustomize）/ Helm | `deploy/kubernetes/`、`deploy/helm/webchat/` | 仅清单模板，未提供自动化验证 |
+| 5 | Railway / Nginx 反代 | `railway.toml`、`deploy/nginx/webchat.conf` | 仅配置模板，未在 CI 实跑 |
 
-生产实战经验（唯一一次公网端到端验收）沉淀在 [docs/DEPLOY_NOTES.md](docs/DEPLOY_NOTES.md)——
-先读它再部署。
+> 除路径 1 外，其余方式均需自行按目标环境调整密钥、存储与网络后验证；
+> 项目不提供生产 SLA，也不保证这些模板开箱即用。
 
 ## 0. 环境要求
 
-- JDK 26、Node 22+（构建）、Docker（路径 1/2/4）
-- 三个存储：MySQL 8 / MongoDB 8 / Redis 7（Compose 里都有）
+- 构建：JDK 26、Node 22+
+- 三个存储：MySQL 8 / MongoDB 8 / Redis 7（`docker-compose.yaml` 中均已编排）
 
-生产必须注入的环境变量（`application.properties` 里的默认值只用于本地开发）：
+生产必须注入的环境变量（`application.properties` 里的默认值仅用于本地开发）：
 
 ```bash
 MYSQL_HOST / MYSQL_PORT / MYSQL_USER / MYSQL_PASSWORD
@@ -33,15 +32,15 @@ JWT_SECRET          # ≥64 字符强随机串（HS512）
 WEBCHAT_ALLOWED_ORIGINS   # 前端来源白名单，逗号分隔（默认 * 仅限本地开发）
 ```
 
-## 1. Docker Compose（推荐起步）
+## 1. Docker Compose（唯一 CI 实跑路径）
 
 ```bash
 docker compose up -d --build
-# 健康检查通过后：http://localhost:8080
+# 健康检查通过后访问前端：http://localhost:3000（后端 API 直连为 8080）
 ```
 
-Compose 起 5 个服务：mysql / mongo / redis / backend（根 Dockerfile 多阶段构建）/ frontend
-（nginx 托管 `packages/frontend`）。CI 的 test-matrix workflow 用同一条命令做端到端测试。
+Compose 起 5 个服务：mysql / mongo / redis / backend（根 `Dockerfile` 多阶段构建）/ frontend
+（nginx 托管前端产物）。`test-matrix.yml` 的 API 与 E2E 任务用同一套 Compose 启停服务。
 
 仅数据库（后端本机跑，便于断点调试）：
 
@@ -63,43 +62,37 @@ mvn spring-boot:run
 
 前端 dev-server 代理 `/api` 与 `/ws` 到 `http://localhost:8080`。首次注册即用。
 
-## 3. VPS 单端口公网部署（已验证）
+## 3. VPS 单端口（模板，未验证）
 
 ```bash
-make build-all       # 前端 dist + 后端 jar
+make build-all
 ./scripts/run_prod.sh
 ```
 
-`scripts/serve.py` 单端口（默认 3000）承担静态托管 + `/api` 反代 + `/ws` WebSocket 隧道；
-后端 8080 仅本机。这是唯一在公网完成注册/登录/实时消息/持久化全验收的路径
-（详见 docs/DEPLOY_NOTES.md，含网关改写 Authorization 的真实事故与修复）。
+`scripts/serve.py` 单端口（默认 3000）承担静态托管 + `/api` 反代 + `/ws` WebSocket 隧道，
+后端 8080 仅本机。相关代理踩坑记录见 [docs/DEPLOY_NOTES.md](docs/DEPLOY_NOTES.md)。
+`make preview` 可在不启动后端的情况下本机预览前端产物。
 
-`make preview` 可在本机不写后端的情况下预览前端产物。
-
-## 4. Kubernetes（Kustomize）
+## 4. Kubernetes / Helm（模板，未验证）
 
 ```bash
 kubectl apply -k deploy/kubernetes/
 ```
 
-清单含 mysql/mongo/redis/backend/frontend + configmap/secret 接线，`ci-cd.yml` 在
-`deploy` 事件下自动 `kubectl apply -k`。需要一组真实 secret（见 configmap.yaml 注释）。
+另提供 `deploy/helm/webchat/` Helm Chart。`ci-cd.yml` 中的 `deploy-k8s` / `deploy-ssh`
+任务只有在配置了对应 Secrets（`KUBE_CONFIG` / `SSH_*`）时才会执行，默认跳过。
 
-## 5. Railway
+## 5. Railway / 反向代理（模板，未验证）
 
-`railway.toml` 已配置 `builder = "docker"`（用根 Dockerfile）与健康检查
-`/actuator/health`（注意 `/api/auth/me` 会 401，不适合做存活探针——railway.toml 里有
-注释解释这个陷阱）。Railway 提供的 MySQL/Redis 地址填入对应环境变量即可，MongoDB 需
-外部托管（如 Atlas）。
+`railway.toml` 已配置 `builder = "docker"`（根 `Dockerfile`）与健康检查 `/actuator/health`
+（注意 `/api/auth/me` 需鉴权，会 401，不适合做存活探针）。
+`deploy/nginx/webchat.conf` 是前端静态 + `/api`、`/ws` 反代模板，部署在路径 3/4 前做 TLS 时可参考，
+需按实际 DNS 调整 `resolver` 并配置证书。
 
-## 反向代理（可选）
+## 生产检查清单
 
-`deploy/nginx/webchat.conf`：前端静态 + `/api`、`/ws` 反代模板（部署在路径 3/4 前面
-做 TLS 时用）。注意 resolver 指向运行环境 DNS（Docker 内嵌 127.0.0.11 / 集群 kube-dns），
-证书先用自签占位再切换 Let's Encrypt，否则 nginx 起不来。
-
-## 已移除的部署方式（勿再引入）
-
-docker-compose-prod / Swarm / Ansible / Systemd / Supervisor / DevContainer / Fly.io /
-Render / Heroku / Zeabur / nixpacks / 根目录 pom.xml——它们或引用不存在的文件与包，
-或与保留路径重复。完整审计结论见 issue #88。
+1. `JWT_SECRET` 已注入强随机值（≥64 字符）
+2. `MYSQL_PASSWORD` 已覆盖默认值
+3. `WEBCHAT_ALLOWED_ORIGINS` 已收敛到你的前端域名（默认 `*` 仅限本地）
+4. 网关是否改写 `Authorization` 头——前端同时发送 `X-Auth-Token`，代理需透传该头
+5. 健康检查用 `/actuator/health`，不要用受保护的 `/api/auth/me`
