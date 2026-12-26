@@ -1,7 +1,7 @@
 package com.webchat.service;
 
 import com.webchat.dto.UserDTO;
-import com.webchat.kvstore.RedisStateStore;
+import com.webchat.kvstore.StateStore;
 import com.webchat.model.Friend;
 import com.webchat.model.FriendRequest;
 import com.webchat.model.User;
@@ -21,13 +21,13 @@ public class UserService {
     private final UserRepository userRepo;
     private final FriendRepository friendRepo;
     private final FriendRequestRepository requestRepo;
-    private final RedisStateStore stateStore;
+    private final StateStore stateStore;
 
     public UserService(
             UserRepository userRepo,
             FriendRepository friendRepo,
             FriendRequestRepository requestRepo,
-            RedisStateStore stateStore) {
+            StateStore stateStore) {
         this.userRepo = userRepo;
         this.friendRepo = friendRepo;
         this.requestRepo = requestRepo;

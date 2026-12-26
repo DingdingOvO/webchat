@@ -18,11 +18,15 @@ public class PushSubscriptionStore {
 
     private static final String KEY = "push:subs:%d";
 
-    private final StringRedisTemplate redis;
+    private final StringRedisTemplate redis; // 可为 null（内嵌模式）
     private final ObjectMapper mapper;
+    /** 内嵌兜底（无 Redis 的受限托管；Set 语义用 List+去重近似）。 */
+    private final java.util.Map<Long, Set<String>> store = new java.util.concurrent.ConcurrentHashMap<>();
 
-    public PushSubscriptionStore(StringRedisTemplate redis, ObjectMapper mapper) {
-        this.redis = redis;
+    public PushSubscriptionStore(
+            org.springframework.beans.factory.ObjectProvider<StringRedisTemplate> redisProvider,
+            ObjectMapper mapper) {
+        this.redis = redisProvider.getIfAvailable();
         this.mapper = mapper;
     }
 
@@ -33,18 +37,27 @@ public class PushSubscriptionStore {
         // 按 endpoint 去重：同一 endpoint 的旧订阅（可能 keys 更新了）先删再加。
         existing.removeIf(s -> endpointOf(s).equals(sub.endpoint()));
         existing.add(json);
-        String key = KEY.formatted(userId);
-        redis.delete(key);
-        if (!existing.isEmpty()) {
-            redis.opsForSet().add(key, existing.toArray(String[]::new));
+        if (redis != null) {
+            String key = KEY.formatted(userId);
+            redis.delete(key);
+            if (!existing.isEmpty()) {
+                redis.opsForSet().add(key, existing.toArray(String[]::new));
+            }
+        } else {
+            store.put(userId, existing);
         }
     }
 
     public void unsubscribe(Long userId, String endpoint) {
-        String key = KEY.formatted(userId);
-        getRaw(userId).stream()
-                .filter(s -> endpointOf(s).equals(endpoint))
-                .forEach(s -> redis.opsForSet().remove(key, s));
+        if (redis != null) {
+            String key = KEY.formatted(userId);
+            getRaw(userId).stream()
+                    .filter(s -> endpointOf(s).equals(endpoint))
+                    .forEach(s -> redis.opsForSet().remove(key, s));
+        } else {
+            getRaw(userId).removeIf(s -> endpointOf(s).equals(endpoint));
+            store.put(userId, getRaw(userId));
+        }
     }
 
     /** 读取用户全部有效订阅。损坏的 JSON 跳过（不留痕也能自愈：下次订阅覆盖）。 */
@@ -64,8 +77,11 @@ public class PushSubscriptionStore {
     }
 
     private Set<String> getRaw(Long userId) {
-        Set<String> members = redis.opsForSet().members(KEY.formatted(userId));
-        return members == null ? new HashSet<>() : new HashSet<>(members);
+        if (redis != null) {
+            Set<String> members = redis.opsForSet().members(KEY.formatted(userId));
+            return members == null ? new HashSet<>() : new HashSet<>(members);
+        }
+        return store.getOrDefault(userId, new HashSet<>());
     }
 
     private String toJson(PushSubscription sub) {

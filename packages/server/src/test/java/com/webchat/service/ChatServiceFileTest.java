@@ -11,7 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.webchat.document.MessageDoc;
 import com.webchat.kvstore.RedisStateStore;
-import com.webchat.repository.MessageRepository;
+import com.webchat.kvstore.MessageStore;
 import com.webchat.repository.UserRepository;
 import com.webchat.util.BusinessException;
 import com.webchat.util.ForbiddenException;
@@ -37,7 +37,7 @@ class ChatServiceFileTest {
     private static final String FILE_JSON =
             "{\"kind\":\"file\",\"name\":\"报告.pdf\",\"size\":12345,\"mime\":\"application/pdf\"}";
 
-    @Mock private MessageRepository msgRepo;
+    @Mock private MessageStore msgRepo;
     @Mock private UserRepository userRepo;
     @Mock private GroupService groupService;
     @Mock private RedisStateStore stateStore;

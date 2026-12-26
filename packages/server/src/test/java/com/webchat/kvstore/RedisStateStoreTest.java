@@ -43,7 +43,7 @@ class RedisStateStoreTest {
         lenient().when(redis.opsForHash()).thenReturn(hashOps);
         lenient().when(redis.opsForList()).thenReturn(listOps);
         lenient().when(redis.opsForZSet()).thenReturn(zSetOps);
-        store = new RedisStateStore(redis);
+        store = new RedisStateStore(redis, new com.fasterxml.jackson.databind.ObjectMapper());
     }
 
     @Test

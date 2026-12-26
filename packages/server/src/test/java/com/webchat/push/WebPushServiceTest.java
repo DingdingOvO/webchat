@@ -46,7 +46,7 @@ class WebPushServiceTest {
         PushSubscriptionStore store =
                 new PushSubscriptionStore(
                         org.mockito.Mockito.mock(
-                                org.springframework.data.redis.core.StringRedisTemplate.class),
+                                org.springframework.beans.factory.ObjectProvider.class),
                         new ObjectMapper());
         WebPushService svc = new WebPushService(store, "", "", "mailto:test@local");
 

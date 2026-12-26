@@ -5,11 +5,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.redis.core.ListOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
+@ConditionalOnProperty(name = "webchat.embedded", havingValue = "false", matchIfMissing = true)
 public class RedisStateStore implements StateStore {
 
     /** 在线状态键：每用户一个键而非一个集合——TTL 是键级的，集合 TTL 会把全部在线状态一起过期。 */
@@ -33,10 +35,16 @@ public class RedisStateStore implements StateStore {
 
     private static final String KEY_PWD_VERSION = "ws:pwdver:%d";
 
-    private final StringRedisTemplate redis;
+    private static final org.slf4j.Logger LOG =
+            org.slf4j.LoggerFactory.getLogger(RedisStateStore.class);
 
-    public RedisStateStore(StringRedisTemplate redis) {
+    private final StringRedisTemplate redis;
+    private final com.fasterxml.jackson.databind.ObjectMapper mapper;
+
+    public RedisStateStore(
+            StringRedisTemplate redis, com.fasterxml.jackson.databind.ObjectMapper mapper) {
         this.redis = redis;
+        this.mapper = mapper;
     }
 
     // ========== 在线状态 ==========
@@ -125,6 +133,43 @@ public class RedisStateStore implements StateStore {
     @Override
     public void publish(String channel, String message) {
         redis.convertAndSend(channel, message);
+    }
+
+    // ========== 群成员缓存 ==========
+
+    private static final String KEY_GROUP_MEMBERS = "group:members:%d";
+    private static final Duration GROUP_CACHE_TTL = Duration.ofHours(1);
+
+    @Override
+    public void cacheGroupMembers(Long groupId, java.util.List<Long> memberIds) {
+        try {
+            redis.opsForValue()
+                    .set(
+                            String.format(KEY_GROUP_MEMBERS, groupId),
+                            mapper.writeValueAsString(memberIds),
+                            GROUP_CACHE_TTL);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            if (LOG.isWarnEnabled()) {
+                LOG.warn("群成员缓存写入失败: groupId={}", groupId);
+            }
+        }
+    }
+
+    @Override
+    public java.util.Optional<java.util.List<Long>> getCachedGroupMembers(Long groupId) {
+        String json = redis.opsForValue().get(String.format(KEY_GROUP_MEMBERS, groupId));
+        if (json == null) {
+            return java.util.Optional.empty();
+        }
+        try {
+            return java.util.Optional.of(
+                    mapper.readValue(
+                            json,
+                            mapper.getTypeFactory()
+                                    .constructCollectionType(java.util.List.class, Long.class)));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return java.util.Optional.empty(); // 缓存损坏视作未命中
+        }
     }
 
     // ========== 登录失败计数（限流） ==========

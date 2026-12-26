@@ -20,12 +20,66 @@ public class KeyBundleStore {
     private static final String KEY_BUNDLE = "e2ee:bundle:%d";
     private static final String KEY_OPK = "e2ee:opk:%d";
 
-    private final StringRedisTemplate redis;
+    private final StringRedisTemplate redis; // 可为 null（内嵌模式）
     private final ObjectMapper mapper;
+    /** 内嵌兜底 KV（无 Redis 的受限托管）。 */
+    private final java.util.Map<String, String> kv = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, java.util.List<String>> lists =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
-    public KeyBundleStore(StringRedisTemplate redis, ObjectMapper mapper) {
-        this.redis = redis;
+    public KeyBundleStore(
+            org.springframework.beans.factory.ObjectProvider<StringRedisTemplate> redisProvider,
+            ObjectMapper mapper) {
+        this.redis = redisProvider.getIfAvailable();
         this.mapper = mapper;
+    }
+
+    private void kvSet(String key, String value) {
+        if (redis != null) {
+            redis.opsForValue().set(key, value);
+        } else {
+            kv.put(key, value);
+        }
+    }
+
+    private String kvGet(String key) {
+        return redis != null ? redis.opsForValue().get(key) : kv.get(key);
+    }
+
+    private void kvDelete(String key) {
+        if (redis != null) {
+            redis.delete(key);
+        } else {
+            kv.remove(key);
+        }
+    }
+
+    private void listPush(String key, String value) {
+        if (redis != null) {
+            redis.opsForList().rightPush(key, value);
+        } else {
+            lists.computeIfAbsent(key, k -> java.util.Collections.synchronizedList(new java.util.ArrayList<>()))
+                    .add(value);
+        }
+    }
+
+    private String listPopLeft(String key) {
+        if (redis != null) {
+            return redis.opsForList().leftPop(key);
+        }
+        java.util.List<String> list = lists.get(key);
+        if (list == null || list.isEmpty()) {
+            return null;
+        }
+        return list.remove(0);
+    }
+
+    private java.util.List<String> listRange(String key) {
+        if (redis != null) {
+            return redis.opsForList().range(key, 0, -1);
+        }
+        java.util.List<String> list = lists.get(key);
+        return list == null ? java.util.List.of() : new java.util.ArrayList<>(list);
     }
 
     /** 发布/更新用户的公钥包（identity + signed prekey + 签名 + 一批一次性预密钥）。 */
@@ -35,14 +89,14 @@ public class KeyBundleStore {
         }
         try {
             String json = mapper.writeValueAsString(bundle);
-            redis.opsForValue().set(KEY_BUNDLE.formatted(userId), json);
+            kvSet(KEY_BUNDLE.formatted(userId), json);
             // 一次性预密钥单独存成队列，领取时原子弹出。
             String key = KEY_OPK.formatted(userId);
-            redis.delete(key);
+            kvDelete(key);
             List<String> opks =
                     bundle.oneTimePreKeys() == null ? List.of() : bundle.oneTimePreKeys();
             for (String opk : opks) {
-                redis.opsForList().rightPush(key, opk);
+                listPush(key, opk);
             }
         } catch (JsonProcessingException ex) {
             throw new IllegalStateException("公钥包序列化失败", ex);
@@ -51,7 +105,7 @@ public class KeyBundleStore {
 
     /** 读取用户的公钥包（含当前剩余的一次性预密钥快照，不消耗）。 */
     public KeyBundle getBundle(Long userId) {
-        String json = redis.opsForValue().get(KEY_BUNDLE.formatted(userId));
+        String json = kvGet(KEY_BUNDLE.formatted(userId));
         if (json == null) {
             return null;
         }
@@ -71,11 +125,11 @@ public class KeyBundleStore {
      * @return 一个 one-time prekey（base64url），或 null（已耗尽）
      */
     public String consumeOneTimeKey(Long userId) {
-        return redis.opsForList().leftPop(KEY_OPK.formatted(userId));
+        return listPopLeft(KEY_OPK.formatted(userId));
     }
 
     private List<String> remainingOneTimeKeys(Long userId) {
-        List<String> all = redis.opsForList().range(KEY_OPK.formatted(userId), 0, -1);
+        List<String> all = listRange(KEY_OPK.formatted(userId));
         return all == null ? new ArrayList<>() : new ArrayList<>(all);
     }
 

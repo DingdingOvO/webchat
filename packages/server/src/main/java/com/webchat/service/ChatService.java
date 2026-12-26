@@ -4,9 +4,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.webchat.document.MessageDoc;
 import com.webchat.dto.MessageDTO;
-import com.webchat.kvstore.RedisStateStore;
+import com.webchat.kvstore.StateStore;
 import com.webchat.model.User;
-import com.webchat.repository.MessageRepository;
+import com.webchat.kvstore.MessageStore;
 import com.webchat.repository.UserRepository;
 import com.webchat.util.BusinessException;
 import com.webchat.util.ForbiddenException;
@@ -32,19 +32,19 @@ public class ChatService {
 
     private static final String P2P = "P2P";
 
-    private final MessageRepository msgRepo;
+    private final MessageStore msgStore;
     private final UserRepository userRepo;
     private final GroupService groupService;
-    private final RedisStateStore stateStore;
+    private final StateStore stateStore;
     private final ObjectMapper mapper;
 
     public ChatService(
-            MessageRepository msgRepo,
+            MessageStore msgStore,
             UserRepository userRepo,
             GroupService groupService,
-            RedisStateStore stateStore,
+            StateStore stateStore,
             ObjectMapper mapper) {
-        this.msgRepo = msgRepo;
+        this.msgStore = msgStore;
         this.userRepo = userRepo;
         this.groupService = groupService;
         this.stateStore = stateStore;
@@ -117,9 +117,9 @@ public class ChatService {
         // 回填 mentions 并二次落库（sendMessage 已 save 无 mentions 的版本；
         // 为保持 sendMessage 单一职责，此处补写 mentions 的增量更新）
         java.util.List<Long> persisted = finalMentions;
-        msgRepo.findById(dto.id()).ifPresent(doc -> {
+        msgStore.findById(dto.id()).ifPresent(doc -> {
             doc.setMentions(persisted);
-            msgRepo.save(doc);
+            msgStore.save(doc);
         });
         return new MessageDTO(
                 dto.id(), dto.senderId(), dto.senderName(), dto.receiverId(),
@@ -227,7 +227,7 @@ public class ChatService {
     /** 撤回消息：仅发送者本人、窗口期内。撤回即清空原文（隐私等价于删除）， 并向会话频道推送 message-recalled 事件（与消息推送同构，双方实时看到「已撤回」）。 */
     public void recallMessage(String messageId, Long currentUserId) {
         MessageDoc doc =
-                msgRepo.findById(messageId).orElseThrow(() -> new BusinessException("消息不存在"));
+                msgStore.findById(messageId).orElseThrow(() -> new BusinessException("消息不存在"));
         if (Boolean.TRUE.equals(doc.getRecalled())) {
             throw new BusinessException("消息已撤回");
         }
@@ -240,7 +240,7 @@ public class ChatService {
         }
         doc.setRecalled(true);
         doc.setContent("");
-        msgRepo.save(doc);
+        msgStore.save(doc);
 
         try {
             String json =
@@ -270,7 +270,7 @@ public class ChatService {
             throw new BusinessException("消息内容过长（上限 4000 字符）");
         }
         MessageDoc doc =
-                msgRepo.findById(messageId).orElseThrow(() -> new BusinessException("消息不存在"));
+                msgStore.findById(messageId).orElseThrow(() -> new BusinessException("消息不存在"));
         if (Boolean.TRUE.equals(doc.getRecalled())) {
             throw new BusinessException("消息已撤回，无法编辑");
         }
@@ -283,7 +283,7 @@ public class ChatService {
         }
         doc.setContent(newContent);
         doc.setEdited(true);
-        doc = msgRepo.save(doc);
+        doc = msgStore.save(doc);
 
         MessageDTO dto = toDTO(doc);
         try {
@@ -348,7 +348,7 @@ public class ChatService {
 
         MessageDoc doc =
                 new MessageDoc(senderId, sender.getNickname(), receiverId, convKey, type, content);
-        doc = msgRepo.save(doc);
+        doc = msgStore.save(doc);
 
         MessageDTO dto = toDTO(doc);
 
@@ -386,7 +386,7 @@ public class ChatService {
      */
     /** 「@我的」聚合：提到我的全部消息（按时间倒序，仅群消息会有 mentions）。 */
     public List<MessageDTO> getMentionsForMe(Long userId) {
-        return msgRepo.findByMentionsContaining(userId).stream()
+        return msgStore.findByMentionsContaining(userId).stream()
                 .sorted(java.util.Comparator.comparing(
                         MessageDoc::getCreatedAt,
                         java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
@@ -449,7 +449,7 @@ public class ChatService {
         /* @why 历史完整性优先：MongoDB 是消息权威源，必须先取全量 Historical。
         旧逻辑「热缓存非空即短路」导致用户永远只能看到最近 50 条，MongoDB 里的更早消息不可见。
         热缓存仅作补充（覆盖刚写入、Mongo 尚未落库的最新消息），按 id 去重后按时间升序返回。 */
-        List<MessageDoc> docs = msgRepo.findByConversationKeyOrderByCreatedAtAsc(conversationKey);
+        List<MessageDoc> docs = msgStore.findByConversationKeyOrderByCreatedAtAsc(conversationKey);
         Map<String, MessageDTO> byId =
                 docs.stream()
                         .collect(
@@ -519,8 +519,7 @@ public class ChatService {
         String normalizedKey = requireAccess(convKey, currentUserId);
         String escaped = escapeRegex(keyword.trim());
         int capped = Math.max(1, Math.min(limit, SEARCH_HARD_LIMIT));
-        Pageable page = PageRequest.of(0, capped, Sort.by(Sort.Direction.DESC, "createdAt"));
-        return msgRepo.searchByKeywordAndConversation(escaped, normalizedKey, page).stream()
+        return msgStore.searchByKeywordAndConversation(escaped, normalizedKey, capped).stream()
                 // 双保险：仓储查询已用 $ne:true 排除撤回，这里再过滤一层。
                 // 撤回 = 隐私删除，绝不能因某个调用路径漏了查询条件而把原文泄漏到搜索结果。
                 .filter(d -> !Boolean.TRUE.equals(d.getRecalled()))

@@ -15,7 +15,7 @@ import com.webchat.document.MessageDoc;
 import com.webchat.dto.MessageDTO;
 import com.webchat.kvstore.RedisStateStore;
 import com.webchat.model.User;
-import com.webchat.repository.MessageRepository;
+import com.webchat.kvstore.MessageStore;
 import com.webchat.repository.UserRepository;
 import com.webchat.util.BusinessException;
 import java.time.Instant;
@@ -33,7 +33,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class ChatServiceSendMessageTest {
 
-    @Mock private MessageRepository msgRepo;
+    @Mock private MessageStore msgRepo;
     @Mock private UserRepository userRepo;
     @Mock private GroupService groupService;
     @Mock private RedisStateStore stateStore;

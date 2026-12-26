@@ -51,6 +51,11 @@ public interface StateStore {
 
     boolean isLoginBlocked(String username);
 
+    // ---- 群成员列表缓存（GroupService 专用；Redis 带 TTL，内嵌版进程内 Map） ----
+    void cacheGroupMembers(Long groupId, java.util.List<Long> memberIds);
+
+    java.util.Optional<java.util.List<Long>> getCachedGroupMembers(Long groupId);
+
     // ---- 密码版本（修改密码后旧 token 失效） ----
     long getPasswordVersion(Long userId);
 

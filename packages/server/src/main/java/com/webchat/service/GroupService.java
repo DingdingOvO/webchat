@@ -1,7 +1,6 @@
 package com.webchat.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+
 import com.webchat.dto.GroupDTO;
 import com.webchat.dto.UserDTO;
 import com.webchat.model.ChatGroup;
@@ -15,7 +14,6 @@ import com.webchat.util.LogSanitizer;
 import java.util.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,20 +28,17 @@ public class GroupService {
     private final ChatGroupRepository groupRepo;
     private final ChatGroupMemberRepository memberRepo;
     private final UserRepository userRepo;
-    private final StringRedisTemplate redis;
-    private final ObjectMapper mapper;
+    private final com.webchat.kvstore.StateStore stateStore;
 
     public GroupService(
             ChatGroupRepository groupRepo,
             ChatGroupMemberRepository memberRepo,
             UserRepository userRepo,
-            StringRedisTemplate redis,
-            ObjectMapper mapper) {
+            com.webchat.kvstore.StateStore stateStore) {
         this.groupRepo = groupRepo;
         this.memberRepo = memberRepo;
         this.userRepo = userRepo;
-        this.redis = redis;
-        this.mapper = mapper;
+        this.stateStore = stateStore;
     }
 
     @Transactional
@@ -79,7 +74,7 @@ public class GroupService {
             memberRepo.saveAll(toInsert);
         }
 
-        cacheGroupMembers(group.getId());
+        stateStore.cacheGroupMembers(group.getId(), memberRepo.findByGroupId(group.getId()).stream().map(ChatGroupMember::getUserId).toList());
         int count = (int) memberRepo.countByGroupId(group.getId());
         return new GroupDTO(group.getId(), group.getName(), group.getAvatar(), ownerId, count);
     }
@@ -116,53 +111,17 @@ public class GroupService {
     }
 
     public List<Long> getGroupMemberIds(Long groupId) {
-        String cached = redis.opsForValue().get(GROUP_MEMBERS_KEY_PREFIX + groupId);
-        if (cached != null) {
-            try {
-                return mapper.readValue(
-                        cached,
-                        mapper.getTypeFactory().constructCollectionType(List.class, Long.class));
-            } catch (JsonProcessingException ex) {
-                // 缓存内容损坏（格式变更、手动误写等）。降级为查库并覆盖缓存，
-                // 但留痕：否则会表现为「每次都读库」而查不出原因。
-                if (LOG.isWarnEnabled()) {
-                    LOG.warn("群成员缓存反序列化失败，回退查库: groupId={}", groupId, ex);
-                }
-            }
+        // 缓存命中（TTL 内）直接返回；损坏/过期由存储层自行视作未命中
+        java.util.Optional<List<Long>> cached = stateStore.getCachedGroupMembers(groupId);
+        if (cached.isPresent()) {
+            return cached.get();
         }
         List<Long> ids =
                 memberRepo.findByGroupId(groupId).stream().map(ChatGroupMember::getUserId).toList();
-        cacheMemberList(groupId, ids);
+        stateStore.cacheGroupMembers(groupId, ids);
         return ids;
     }
 
-    public void cacheGroupMembers(Long groupId) {
-        List<Long> memberIds =
-                memberRepo.findByGroupId(groupId).stream().map(ChatGroupMember::getUserId).toList();
-        cacheMemberList(groupId, memberIds);
-    }
-
-    private void cacheMemberList(Long groupId, List<Long> memberIds) {
-        try {
-            // 缓存带 TTL：成员变更（未来的加人/踢人接口或手工 DML）后陈旧数据最多存活 1 小时，
-            // 发送权校验（ChatService 群消息路径用的就是这份缓存）不会永远使用旧成员表。
-            redis.opsForValue()
-                    .set(
-                            GROUP_MEMBERS_KEY_PREFIX + groupId,
-                            mapper.writeValueAsString(memberIds),
-                            java.time.Duration.ofHours(1));
-        } catch (JsonProcessingException ex) {
-            // 这是缓存写入，失败不应阻断主流程（成员关系已在 MySQL 落库）。
-            // 但必须留日志：否则缓存长期写不进去也无人察觉，
-            // 只会表现为「群成员列表偶尔读到旧数据」。
-            if (LOG.isWarnEnabled()) {
-                LOG.warn(
-                        "群成员缓存写入失败: groupId={}, 原因={}",
-                        groupId,
-                        LogSanitizer.safe(ex.getMessage()));
-            }
-        }
-    }
 
     private UserDTO toDTO(User user) {
         return new UserDTO(

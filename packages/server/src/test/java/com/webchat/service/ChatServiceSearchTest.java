@@ -3,6 +3,7 @@ package com.webchat.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -12,7 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.webchat.document.MessageDoc;
 import com.webchat.kvstore.RedisStateStore;
-import com.webchat.repository.MessageRepository;
+import com.webchat.kvstore.MessageStore;
 import com.webchat.repository.UserRepository;
 import com.webchat.util.ForbiddenException;
 import java.time.Instant;
@@ -35,7 +36,7 @@ class ChatServiceSearchTest {
 
     private static final String CONV = "p2p:1:2";
 
-    @Mock private MessageRepository msgRepo;
+    @Mock private MessageStore msgRepo;
     @Mock private UserRepository userRepo;
     @Mock private GroupService groupService;
     @Mock private RedisStateStore stateStore;
@@ -60,7 +61,7 @@ class ChatServiceSearchTest {
     @Test
     @DisplayName("会话内搜索：有权用户在指定会话里搜到匹配消息")
     void searchWithinConversationReturnsMatches() {
-        when(msgRepo.searchByKeywordAndConversation(anyString(), anyString(), any()))
+        when(msgRepo.searchByKeywordAndConversation(anyString(), anyString(), anyInt()))
                 .thenReturn(List.of(doc("m1", "明天开会讨论方案", false)));
 
         var result = service.searchMessages("开会", 1L, CONV, 50);
@@ -76,7 +77,7 @@ class ChatServiceSearchTest {
         assertThatThrownBy(() -> service.searchMessages("关键词", 1L, alienConv, 50))
                 .isInstanceOf(ForbiddenException.class);
 
-        verify(msgRepo, never()).searchByKeywordAndConversation(anyString(), anyString(), any());
+        verify(msgRepo, never()).searchByKeywordAndConversation(anyString(), anyString(), anyInt());
     }
 
     @Test
@@ -92,13 +93,13 @@ class ChatServiceSearchTest {
     @DisplayName("群会话搜索：群成员可搜索")
     void searchAllowsGroupMember() {
         when(groupService.getGroupMemberIds(99L)).thenReturn(List.of(1L, 6L));
-        when(msgRepo.searchByKeywordAndConversation(anyString(), anyString(), any()))
+        when(msgRepo.searchByKeywordAndConversation(anyString(), anyString(), anyInt()))
                 .thenReturn(List.of());
 
         var result = service.searchMessages("关键词", 1L, "group:99", 50);
 
         assertThat(result).isEmpty();
-        verify(msgRepo).searchByKeywordAndConversation(anyString(), anyString(), any());
+        verify(msgRepo).searchByKeywordAndConversation(anyString(), anyString(), anyInt());
     }
 
     @Test
@@ -107,13 +108,13 @@ class ChatServiceSearchTest {
         var result = service.searchMessages("   ", 1L, CONV, 50);
 
         assertThat(result).isEmpty();
-        verify(msgRepo, never()).searchByKeywordAndConversation(anyString(), anyString(), any());
+        verify(msgRepo, never()).searchByKeywordAndConversation(anyString(), anyString(), anyInt());
     }
 
     @Test
     @DisplayName("已撤回消息不出现在搜索结果中")
     void recalledMessagesAreExcluded() {
-        when(msgRepo.searchByKeywordAndConversation(anyString(), anyString(), any()))
+        when(msgRepo.searchByKeywordAndConversation(anyString(), anyString(), anyInt()))
                 .thenReturn(List.of(doc("m1", "撤回的敏感内容", true)));
 
         var result = service.searchMessages("敏感", 1L, CONV, 50);
@@ -124,28 +125,28 @@ class ChatServiceSearchTest {
     @Test
     @DisplayName("结果条数受上限约束（防拖库）")
     void resultLimitIsCapped() {
-        when(msgRepo.searchByKeywordAndConversation(anyString(), anyString(), any()))
+        when(msgRepo.searchByKeywordAndConversation(anyString(), anyString(), anyInt()))
                 .thenReturn(List.of());
 
         service.searchMessages("关键词", 1L, CONV, 100000);
 
-        org.mockito.ArgumentCaptor<Pageable> captor =
-                org.mockito.ArgumentCaptor.forClass(Pageable.class);
+        org.mockito.ArgumentCaptor<Integer> captor =
+                org.mockito.ArgumentCaptor.forClass(Integer.class);
         verify(msgRepo).searchByKeywordAndConversation(anyString(), anyString(), captor.capture());
-        assertThat(captor.getValue().getPageSize()).isLessThanOrEqualTo(100);
+        assertThat(captor.getValue()).isLessThanOrEqualTo(100);
     }
 
     @Test
     @DisplayName("关键词中的正则元字符被转义，不当作正则执行")
     void regexMetaCharactersAreEscaped() {
-        when(msgRepo.searchByKeywordAndConversation(anyString(), anyString(), any()))
+        when(msgRepo.searchByKeywordAndConversation(anyString(), anyString(), anyInt()))
                 .thenReturn(List.of());
 
         service.searchMessages(".*", 1L, CONV, 50);
 
         org.mockito.ArgumentCaptor<String> captor =
                 org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(msgRepo).searchByKeywordAndConversation(captor.capture(), anyString(), any());
+        verify(msgRepo).searchByKeywordAndConversation(captor.capture(), anyString(), anyInt());
         assertThat(captor.getValue()).doesNotContain(".*").contains("\\.");
     }
 }

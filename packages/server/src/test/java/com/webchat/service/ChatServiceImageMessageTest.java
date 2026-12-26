@@ -8,7 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.webchat.document.MessageDoc;
 import com.webchat.kvstore.RedisStateStore;
-import com.webchat.repository.MessageRepository;
+import com.webchat.kvstore.MessageStore;
 import com.webchat.repository.UserRepository;
 import com.webchat.util.BusinessException;
 import com.webchat.model.User;
@@ -36,7 +36,7 @@ class ChatServiceImageMessageTest {
     private static final String SMALL_PNG =
             "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-    @Mock private MessageRepository msgRepo;
+    @Mock private MessageStore msgRepo;
     @Mock private UserRepository userRepo;
     @Mock private GroupService groupService;
     @Mock private RedisStateStore stateStore;

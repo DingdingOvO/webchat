@@ -3,7 +3,7 @@ package com.webchat.controller;
 import com.webchat.dto.FriendRequestRequest;
 import com.webchat.dto.SignatureRequest;
 import com.webchat.dto.UserDTO;
-import com.webchat.kvstore.RedisStateStore;
+import com.webchat.kvstore.StateStore;
 import com.webchat.model.User;
 import com.webchat.service.UserService;
 import java.util.List;
@@ -29,12 +29,12 @@ public class UserController {
     private static final int RECENT_CONTACTS_LIMIT = 50;
 
     private final UserService userService;
-    private final RedisStateStore stateStore;
+    private final StateStore stateStore;
     private final AuthenticationSupport authentication;
 
     public UserController(
             UserService userService,
-            RedisStateStore stateStore,
+            StateStore stateStore,
             AuthenticationSupport authentication) {
         this.userService = userService;
         this.stateStore = stateStore;

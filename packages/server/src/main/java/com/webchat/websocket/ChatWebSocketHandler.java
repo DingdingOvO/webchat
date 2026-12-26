@@ -3,7 +3,7 @@ package com.webchat.websocket;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.webchat.dto.MessageDTO;
-import com.webchat.kvstore.RedisStateStore;
+import com.webchat.kvstore.StateStore;
 import com.webchat.model.User;
 import com.webchat.push.WebPushService;
 import com.webchat.service.AuthService;
@@ -38,7 +38,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final AuthService authService;
     private final ChatService chatService;
     private final WebSocketSessionManager sessionManager;
-    private final RedisStateStore stateStore;
+    private final StateStore stateStore;
     private final ObjectMapper mapper;
     private final WebPushService webPushService;
     private final GroupService groupService;
@@ -47,7 +47,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
             AuthService authService,
             ChatService chatService,
             WebSocketSessionManager sessionManager,
-            RedisStateStore stateStore,
+            StateStore stateStore,
             ObjectMapper mapper,
             WebPushService webPushService,
             GroupService groupService) {

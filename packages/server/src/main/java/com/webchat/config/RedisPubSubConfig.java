@@ -4,6 +4,7 @@ import com.webchat.websocket.GroupMessageSubscriber;
 import com.webchat.websocket.PresenceSubscriber;
 import com.webchat.websocket.UserMessageSubscriber;
 import org.springframework.context.annotation.Bean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.listener.ChannelTopic;
@@ -23,6 +24,7 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
  * </ul>
  */
 @Configuration
+@ConditionalOnProperty(name = "webchat.embedded", havingValue = "false", matchIfMissing = true)
 public class RedisPubSubConfig {
 
     @Bean

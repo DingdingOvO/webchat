@@ -41,7 +41,7 @@ class PushSubscriptionStoreTest {
     void setUp() {
         mapper = new ObjectMapper().registerModule(new JavaTimeModule());
         lenient().when(redis.opsForSet()).thenReturn(setOps);
-        store = new PushSubscriptionStore(redis, mapper);
+        store = new PushSubscriptionStore(providerOf(redis), mapper);
     }
 
     @Test
@@ -98,5 +98,19 @@ class PushSubscriptionStoreTest {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+    }
+
+    private static org.springframework.beans.factory.ObjectProvider<org.springframework.data.redis.core.StringRedisTemplate> providerOf(
+            org.springframework.data.redis.core.StringRedisTemplate template) {
+        return new org.springframework.beans.factory.ObjectProvider<>() {
+            @Override
+            public org.springframework.data.redis.core.StringRedisTemplate getObject() {
+                return template;
+            }
+            @Override
+            public org.springframework.data.redis.core.StringRedisTemplate getIfAvailable() {
+                return template;
+            }
+        };
     }
 }

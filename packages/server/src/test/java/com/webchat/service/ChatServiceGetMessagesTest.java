@@ -10,7 +10,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.webchat.document.MessageDoc;
 import com.webchat.dto.MessageDTO;
 import com.webchat.kvstore.RedisStateStore;
-import com.webchat.repository.MessageRepository;
+import com.webchat.kvstore.MessageStore;
 import com.webchat.repository.UserRepository;
 import java.time.Instant;
 import java.util.List;
@@ -33,7 +33,7 @@ class ChatServiceGetMessagesTest {
 
     private static final String CONV = "p2p:1:2";
 
-    @Mock private MessageRepository msgRepo;
+    @Mock private MessageStore msgRepo;
     @Mock private UserRepository userRepo;
     @Mock private GroupService groupService;
     @Mock private RedisStateStore stateStore;

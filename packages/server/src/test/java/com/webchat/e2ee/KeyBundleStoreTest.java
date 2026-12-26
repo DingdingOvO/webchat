@@ -34,7 +34,7 @@ class KeyBundleStoreTest {
     void setUp() {
         lenient().when(redis.opsForValue()).thenReturn(valueOps);
         lenient().when(redis.opsForList()).thenReturn(listOps);
-        store = new KeyBundleStore(redis, mapper);
+        store = new KeyBundleStore(providerOf(redis), mapper);
     }
 
     private KeyBundle bundle() {
@@ -71,5 +71,19 @@ class KeyBundleStoreTest {
     void getBundleNullWhenMissing() {
         when(valueOps.get("e2ee:bundle:7")).thenReturn(null);
         assertThat(store.getBundle(7L)).isNull();
+    }
+
+    private static org.springframework.beans.factory.ObjectProvider<org.springframework.data.redis.core.StringRedisTemplate> providerOf(
+            org.springframework.data.redis.core.StringRedisTemplate template) {
+        return new org.springframework.beans.factory.ObjectProvider<>() {
+            @Override
+            public org.springframework.data.redis.core.StringRedisTemplate getObject() {
+                return template;
+            }
+            @Override
+            public org.springframework.data.redis.core.StringRedisTemplate getIfAvailable() {
+                return template;
+            }
+        };
     }
 }

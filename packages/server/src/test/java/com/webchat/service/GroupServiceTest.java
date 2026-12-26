@@ -17,7 +17,6 @@ import com.webchat.repository.ChatGroupMemberRepository;
 import com.webchat.repository.ChatGroupRepository;
 import com.webchat.repository.UserRepository;
 import com.webchat.util.BusinessException;
-import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,8 +27,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
+import com.webchat.kvstore.StateStore;
 
 /**
  * 群组服务的行为测试：建群校验（幽灵成员/成员去重）、群成员缓存（TTL、损坏回退）与各列表查询。
@@ -49,8 +47,7 @@ class GroupServiceTest {
     @Mock private ChatGroupRepository groupRepo;
     @Mock private ChatGroupMemberRepository memberRepo;
     @Mock private UserRepository userRepo;
-    @Mock private StringRedisTemplate redis;
-    @Mock private ValueOperations<String, String> valueOps;
+    @Mock private StateStore stateStore;
 
     @Captor private ArgumentCaptor<List<ChatGroupMember>> memberListCaptor;
 
@@ -60,7 +57,7 @@ class GroupServiceTest {
     @BeforeEach
     void setUp() {
         mapper = new ObjectMapper();
-        service = new GroupService(groupRepo, memberRepo, userRepo, redis, mapper);
+        service = new GroupService(groupRepo, memberRepo, userRepo, stateStore);
     }
 
     private static User user(long id) {
@@ -124,7 +121,6 @@ class GroupServiceTest {
         when(memberRepo.findByGroupId(GROUP_ID))
                 .thenReturn(List.of(new ChatGroupMember(group(GROUP_ID, "群", OWNER), OWNER)));
         when(memberRepo.countByGroupId(GROUP_ID)).thenReturn(1L);
-        when(redis.opsForValue()).thenReturn(valueOps);
 
         GroupDTO dto = service.createGroup("群", OWNER, null);
 
@@ -144,7 +140,6 @@ class GroupServiceTest {
                                 new ChatGroupMember(group(GROUP_ID, "群", OWNER), OWNER),
                                 new ChatGroupMember(group(GROUP_ID, "群", OWNER), MEMBER_A)));
         when(memberRepo.countByGroupId(GROUP_ID)).thenReturn(2L);
-        when(redis.opsForValue()).thenReturn(valueOps);
 
         // 2 出现两次、1 是群主：都不应产生第二行 group_members。
         service.createGroup("群", OWNER, List.of(MEMBER_A, MEMBER_A, OWNER));
@@ -166,16 +161,11 @@ class GroupServiceTest {
                                 new ChatGroupMember(group(GROUP_ID, "群", OWNER), OWNER),
                                 new ChatGroupMember(group(GROUP_ID, "群", OWNER), MEMBER_A)));
         when(memberRepo.countByGroupId(GROUP_ID)).thenReturn(2L);
-        when(redis.opsForValue()).thenReturn(valueOps);
 
         service.createGroup("群", OWNER, List.of(MEMBER_A));
 
-        // ChatService 群消息路径读的就是这个键；TTL 限定成员变更后陈旧数据的存活时间。
-        verify(valueOps)
-                .set(
-                        eq("group:members:" + GROUP_ID),
-                        eq("[1,2]"),
-                        eq(Duration.ofHours(1)));
+        // ChatService 群消息路径读的就是这份缓存（TTL 语义在 StateStore 实现内）。
+        verify(stateStore).cacheGroupMembers(eq(GROUP_ID), eq(List.of(OWNER, MEMBER_A)));
     }
 
     // ---------- 群成员缓存读取 ----------
@@ -183,8 +173,8 @@ class GroupServiceTest {
     @Test
     @DisplayName("缓存命中：直接返回成员 id 列表，不查数据库")
     void cachedMemberIdsSkipDatabase() {
-        when(redis.opsForValue()).thenReturn(valueOps);
-        when(valueOps.get("group:members:" + GROUP_ID)).thenReturn("[1,2,3]");
+        when(stateStore.getCachedGroupMembers(GROUP_ID))
+                .thenReturn(java.util.Optional.of(List.of(1L, 2L, 3L)));
 
         assertThat(service.getGroupMemberIds(GROUP_ID)).containsExactly(1L, 2L, 3L);
 
@@ -194,8 +184,7 @@ class GroupServiceTest {
     @Test
     @DisplayName("缓存未命中：查库返回，并把结果写入缓存")
     void uncachedMemberIdsFallBackToDatabase() {
-        when(redis.opsForValue()).thenReturn(valueOps);
-        when(valueOps.get("group:members:" + GROUP_ID)).thenReturn(null);
+        when(stateStore.getCachedGroupMembers(GROUP_ID)).thenReturn(java.util.Optional.empty());
         when(memberRepo.findByGroupId(GROUP_ID))
                 .thenReturn(
                         List.of(
@@ -204,24 +193,7 @@ class GroupServiceTest {
 
         assertThat(service.getGroupMemberIds(GROUP_ID)).containsExactly(OWNER, MEMBER_A);
 
-        verify(valueOps).set("group:members:" + GROUP_ID, "[1,2]", Duration.ofHours(1));
-    }
-
-    @Test
-    @DisplayName("缓存内容损坏：回退查库并覆盖重写缓存，而不是崩掉或永远读库")
-    void corruptCacheFallsBackAndRewrites() {
-        when(redis.opsForValue()).thenReturn(valueOps);
-        when(valueOps.get("group:members:" + GROUP_ID)).thenReturn("不是合法 JSON");
-        when(memberRepo.findByGroupId(GROUP_ID))
-                .thenReturn(
-                        List.of(
-                                new ChatGroupMember(group(GROUP_ID, "g", OWNER), OWNER),
-                                new ChatGroupMember(group(GROUP_ID, "g", OWNER), MEMBER_A)));
-
-        assertThat(service.getGroupMemberIds(GROUP_ID)).containsExactly(OWNER, MEMBER_A);
-
-        // 损坏数据被正常结果覆盖：下一次读取即可命中缓存，不会退化为永久打库。
-        verify(valueOps).set("group:members:" + GROUP_ID, "[1,2]", Duration.ofHours(1));
+        verify(stateStore).cacheGroupMembers(eq(GROUP_ID), eq(List.of(OWNER, MEMBER_A)));
     }
 
     // ---------- 群列表 / 成员资料 ----------
