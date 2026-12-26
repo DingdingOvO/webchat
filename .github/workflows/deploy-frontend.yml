@@ -42,13 +42,10 @@ jobs:
           # 2) 相对资源基址（gh-pages 项目路径为 /<repo>/）——构建产物是自闭合标签
           sed -i 's|<base href="/"/>|<base href="./"/>|' packages/frontend/dist/index.html
           cp packages/frontend/dist/index.html packages/frontend/dist/404.html
-          # 3) hash 路由：子路径下 BrowserRouter 不匹配（config.js 运行时读取）
+          # 3) config 保持空（history 路由 + 「连接服务器」页填后端地址）。
+          #    用户明确不采用 hash 路由；gh-pages 子路径场景由自定义域名解决。
           cat > packages/frontend/dist/config.js <<'JS'
-          window.__WEBCHAT_CONFIG__ = {
-            // GitHub Pages 静态托管：hash 路由适配子路径；后端地址由
-            // 用户在「连接服务器」页自行填写（分离部署的最终指向）。
-            routingMode: 'hash',
-          };
+          window.__WEBCHAT_CONFIG__ = { serverUrl: "" };
           JS
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
