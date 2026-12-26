@@ -71,6 +71,8 @@ module.exports = (env, argv) => {
           /* GitHub Pages SPA：未知路径回退 404.html（gh-pages 官方 SPA 方案）。
              本地静态服务器同样可用（有 404 页兜底的托管均适用）。 */
           { from: 'public/index.html', to: '404.html' },
+          /* Cloudflare Pages SPA 兜底函数（404 时回 index，history 路由） */
+          { from: 'public/functions', to: 'functions' },
         ],
       }),
     ],
