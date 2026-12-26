@@ -34,6 +34,32 @@ public class UserService {
         this.stateStore = stateStore;
     }
 
+    /** 他人主页的公开资料：只暴露展示字段（账号名不外泄）。 */
+    public com.webchat.dto.PublicProfileDTO getPublicProfile(Long userId) {
+        User user =
+                userRepo.findById(userId)
+                        .orElseThrow(() -> new BusinessException("用户不存在"));
+        return new com.webchat.dto.PublicProfileDTO(
+                user.getId(),
+                user.getNickname(),
+                user.getAvatar(),
+                user.getSignature(),
+                stateStore.isOnline(userId));
+    }
+
+    /** 修改个性签名：仅本人（越权 403）；长度上限 60。 */
+    public void updateSignature(Long userId, Long currentUserId, String signature) {
+        if (!userId.equals(currentUserId)) {
+            throw new ForbiddenException("只能修改自己的签名");
+        }
+        if (signature != null && signature.length() > 60) {
+            throw new BusinessException("签名过长（上限 60 字符）");
+        }
+        User user = userRepo.findById(userId).orElseThrow(() -> new BusinessException("用户不存在"));
+        user.setSignature(signature);
+        userRepo.save(user);
+    }
+
     public List<UserDTO> searchUsers(String keyword, Long excludeUserId) {
         return userRepo.searchByKeyword(keyword, excludeUserId).stream()
                 .map(this::toDTO)
@@ -86,6 +112,26 @@ public class UserService {
     public List<com.webchat.dto.FriendRequestDTO> getPendingRequests(Long userId) {
         return requestRepo.findByToUserIdAndStatus(userId, FriendRequest.Status.PENDING).stream()
                 .map(req -> toRequestDTO(req))
+                .toList();
+    }
+
+    /** 我发出的待处理申请（「新的朋友」页发出栏）：DTO 的 from 字段填接收方资料。 */
+    public List<com.webchat.dto.FriendRequestDTO> getSentRequests(Long userId) {
+        return requestRepo
+                .findByFromUserIdAndStatus(userId, FriendRequest.Status.PENDING)
+                .stream()
+                .map(
+                        req -> {
+                            var to =
+                                    userRepo.findById(req.getToUserId())
+                                            .orElseGet(() -> new User("已注销", "", "已注销"));
+                            return new com.webchat.dto.FriendRequestDTO(
+                                    req.getId(),
+                                    req.getToUserId(),
+                                    to.getUsername(),
+                                    to.getNickname(),
+                                    req.getCreatedAt());
+                        })
                 .toList();
     }
 

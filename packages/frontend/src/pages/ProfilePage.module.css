@@ -1,0 +1,307 @@
+/* 个人主页（自己 + 他人）：大头像 + 签名 + 共同群 + 操作区。 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--surface);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.back:hover {
+  color: var(--text);
+  background: var(--surface-sunken);
+}
+
+.title {
+  font-size: var(--t-md);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.errorState {
+  margin: var(--s-8) var(--s-4);
+  text-align: center;
+  color: var(--danger);
+  font-size: var(--t-sm);
+}
+
+.body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--s-5) var(--s-4) var(--s-8);
+}
+
+/* 头部：大头像 + 在线点 */
+.hero {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  position: relative;
+  padding-bottom: var(--s-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.avatarImg {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--r-full);
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.avatarFallback {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+  color: var(--text-on-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.presence {
+  position: absolute;
+  left: 52px;
+  bottom: 22px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-full);
+  background: var(--text-tertiary);
+  border: 3px solid var(--surface);
+}
+
+.presenceOn {
+  background: var(--ok, #2e9e5b);
+}
+
+.heroMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nickname {
+  font-size: var(--t-lg, 18px);
+  font-weight: 700;
+  color: var(--text);
+}
+
+.presenceText {
+  font-size: var(--t-xs);
+  color: var(--text-tertiary);
+}
+
+/* 分区 */
+.section {
+  margin-top: var(--s-5);
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.sectionTitle {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--text-tertiary);
+  letter-spacing: 0.04em;
+}
+
+.smallBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.smallBtn:hover {
+  color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.signature {
+  margin-top: var(--s-1);
+  font-size: var(--t-sm);
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.sigEdit {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+.sigInput {
+  flex: 1;
+  min-width: 0;
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--t-sm);
+  outline: none;
+}
+
+.sigInput:focus {
+  border-color: var(--accent);
+}
+
+.saveBtn,
+.cancelBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-1) var(--s-2);
+  font-size: var(--t-xs);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+.saveBtn {
+  border: none;
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.cancelBtn {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.saveMsg {
+  display: block;
+  margin-top: var(--s-1);
+  font-size: var(--t-xs);
+  color: var(--accent);
+}
+
+/* 共同群聊 */
+.groupRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-1) var(--s-2);
+  border-radius: var(--r-sm);
+  margin-top: var(--s-1);
+}
+
+.groupRow:hover {
+  background: var(--surface-sunken);
+}
+
+.groupAvatar {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-full);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--t-xs);
+  font-weight: 700;
+}
+
+.groupName {
+  flex: 1;
+  font-size: var(--t-sm);
+  color: var(--text);
+}
+
+.groupCount {
+  font-size: var(--t-xs);
+  color: var(--text-tertiary);
+}
+
+.emptyRow {
+  margin-top: var(--s-1);
+  font-size: var(--t-sm);
+  color: var(--text-tertiary);
+}
+
+/* 操作区 */
+.actionList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+.actionRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  color: var(--text);
+  font-size: var(--t-sm);
+  text-decoration: none;
+}
+
+.primaryAction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-4);
+  border: none;
+  border-radius: var(--r-md);
+  background: var(--accent);
+  color: var(--text-on-accent);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.secondaryAction {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-4);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--t-sm);
+  cursor: pointer;
+}

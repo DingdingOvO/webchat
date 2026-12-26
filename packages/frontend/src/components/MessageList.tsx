@@ -14,6 +14,10 @@ interface Props {
   onRecall?: (messageId: string) => void;
   /** 编辑自己刚发出的消息（与撤回同窗口）。 */
   onEdit?: (message: MessageDTO) => void;
+  /** 群成员 id → 显示名（@ 高亮胶囊解析与点击跳转用）。 */
+  memberNames?: Map<number, string>;
+  /** 点击 @ 胶囊跳资料卡。 */
+  onOpenProfile?: (userId: number) => void;
 }
 
 /** 相邻消息间隔超过 5 分钟，视为新一轮，重新显示分组头与时间戳 */
@@ -130,7 +134,7 @@ function buildGroups(messages: MessageDTO[], userId: number, contactType: 'p2p' 
   return groups;
 }
 
-function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall, onEdit }: Props) {
+function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall, onEdit, memberNames, onOpenProfile }: Props) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => buildGroups(messages, userId, contactType), [messages, userId, contactType]);
 
@@ -189,7 +193,7 @@ function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall, 
                   />
                 ) : (
                   <>
-                    {m.content}
+                    {renderWithMentions(m.content, m.mentions, memberNames, onOpenProfile)}
                     {m.edited && <sup className={styles.editedMark}>已编辑</sup>}
                   </>
                 )}
@@ -232,3 +236,47 @@ function MessageListInner({ messages, userId, contactType, emptyIcon, onRecall, 
 }
 
 export const MessageList = memo(MessageListInner);
+
+/**
+ * 渲染带 @ 提及高亮的文本：@昵称 变为胶囊（点击跳资料卡）。
+ * 解析依据 mentions（被 @ 的用户 id）+ memberNames（id→显示名）——
+ * 文本里出现与成员名匹配的 @token 才高亮（防用户手打假 @）。
+ */
+function renderWithMentions(
+  content: string,
+  mentions: number[] | undefined | null,
+  memberNames: Map<number, string> | undefined,
+  onOpenProfile?: (userId: number) => void,
+): React.ReactNode {
+  if (!mentions || mentions.length === 0 || !memberNames || memberNames.size === 0) {
+    return content;
+  }
+  const tokens = mentions
+    .map((id) => ({ id, name: memberNames.get(id) }))
+    .filter((t): t is { id: number; name: string } => Boolean(t.name));
+  if (tokens.length === 0) return content;
+  const parts: React.ReactNode[] = [];
+  let rest = content;
+  let key = 0;
+  // 逐个找到 @name 的首次出现，切段
+  for (const { id, name } of tokens) {
+    const marker = `@${name}`;
+    const idx = rest.indexOf(marker);
+    if (idx >= 0) {
+      if (idx > 0) parts.push(rest.slice(0, idx));
+      parts.push(
+        <button
+          type="button"
+          key={`m-${key++}`}
+          className="mention-chip"
+          onClick={() => onOpenProfile?.(id)}
+        >
+          {marker}
+        </button>,
+      );
+      rest = rest.slice(idx + marker.length);
+    }
+  }
+  if (rest) parts.push(rest);
+  return parts.length > 0 ? parts : content;
+}

@@ -26,6 +26,8 @@ export interface MessageDTO {
   recalled?: boolean;
   /** 编辑标记：content 为编辑后版本，渲染「已编辑」角标。 */
   edited?: boolean;
+  /** @ 提及的用户 id（群消息；@全体成员已展开）。 */
+  mentions?: number[] | null;
 }
 
 export interface GroupDTO {

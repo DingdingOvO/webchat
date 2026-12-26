@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { hueIndex } from '../components/avatarHue';
+import ChatInfoPanel, { loadConvPrefs, saveConvPrefs, type ConvPrefs } from '../components/ChatInfoPanel';
+import UserCard from '../components/UserCard';
 import CreateGroupModal from '../components/CreateGroupModal';
 import { buildContacts, buildConversations } from '../components/conversations';
 import {
   AddIcon,
   ArrowLeftIcon,
   BellIcon,
+  BellOffIcon,
   ChatIcon,
   CheckmarkIcon,
   DismissIcon,
   ImageIcon,
+  MoreHorizontalIcon,
+  PinIcon,
   SearchIcon,
   SendIcon,
   SignOutIcon,
@@ -65,6 +70,19 @@ function ChatPageInner() {
   /* 编辑中：进入编辑态（气泡变输入框）的消息 id */
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
+  /* 聊天详情（···）：移动端全屏 / 桌面右侧栏 */
+  const [showInfo, setShowInfo] = useState(false);
+  /* 会话本地偏好（免打扰/置顶）与群成员（头部统计与详情面板共用一次拉取） */
+  const [convPrefsMap, setConvPrefsMap] = useState<Map<string, ConvPrefs>>(new Map());
+  const [groupMembers, setGroupMembers] = useState<UserDTO[] | null>(null);
+  const [groupMembersError, setGroupMembersError] = useState('');
+  /* 资料卡（点群成员/私聊会话头像弹出）与我已发出的申请集合（卡上显示「已申请」） */
+  const [cardUser, setCardUser] = useState<UserDTO | null>(null);
+  const [sentRequestIds, setSentRequestIds] = useState<Set<number>>(new Set());
+  /* @ 提及：composer 候选面板（群聊输入 @ 触发）与「有人@我」聚合面板 */
+  const [mentionPicker, setMentionPicker] = useState<{ query: string; index: number } | null>(null);
+  const [mentionPanel, setMentionPanel] = useState(false);
+  const [mentionMsgs, setMentionMsgs] = useState<MessageDTO[]>([]);
   const [showChat, setShowChat] = useState(false);
   /* 会话内消息搜索面板开关 */
   const [showMessageSearch, setShowMessageSearch] = useState(false);
@@ -113,6 +131,23 @@ function ChatPageInner() {
       }
     })();
   }, [auth, userId]);
+
+  /* ---- 挂载时拉「我发出的申请」——资料卡的「已申请」态与新的朋友页共用 ---- */
+  useEffect(() => {
+    if (!auth) return;
+    (async () => {
+      try {
+        const res = await apiFetch('/api/users/friend-requests/sent', {
+          headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
+        });
+        if (!res.ok) return;
+        const data: { toUserId?: number; fromUserId?: number }[] = await res.json();
+        setSentRequestIds(new Set(data.map((r) => r.toUserId ?? r.fromUserId ?? 0)));
+      } catch {
+        /* 拉不到就当无发出申请（卡上仍可点加好友） */
+      }
+    })();
+  }, [auth]);
 
   /* ---- 挂载时从服务端回填未读徽标 ----
      此前徽标是纯前端会话态，刷新页面即全丢，而服务端 Redis 里的计数仍在累积。 */
@@ -239,8 +274,96 @@ function ChatPageInner() {
         return n;
       });
       wsSend({ type: 'read', conversationKey: activeConvKey });
+      // 会话偏好（免打扰/置顶）与本地缓存合并
+      setConvPrefsMap((prev) => {
+        if (prev.has(activeConvKey)) return prev;
+        const n = new Map(prev);
+        n.set(activeConvKey, loadConvPrefs(activeConvKey));
+        return n;
+      });
     }
   }, [activeConvKey, loadMessages, wsSend]);
+
+  /* 群会话的成员列表（头部「N 人 · M 在线」与详情面板共用一次拉取，按群缓存） */
+  const groupMembersCache = useRef<Map<number, UserDTO[]>>(new Map());
+  useEffect(() => {
+    if (!auth || !activeConvKey || !activeConvKey.startsWith('group:')) return;
+    const gid = parseInt(activeConvKey.replace('group:', ''), 10);
+    if (groupMembersCache.current.has(gid)) {
+      setGroupMembers(groupMembersCache.current.get(gid) ?? null);
+      setGroupMembersError('');
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch(`/api/groups/${gid}/members`, {
+          headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
+        });
+        if (!res.ok) {
+          if (!cancelled) setGroupMembersError(res.status === 403 ? '仅群成员可查看' : `加载失败 ${res.status}`);
+          return;
+        }
+        const data: UserDTO[] = await res.json();
+        if (!cancelled) {
+          groupMembersCache.current.set(gid, data);
+          setGroupMembers(data);
+          setGroupMembersError('');
+        }
+      } catch {
+        if (!cancelled) setGroupMembersError('网络错误');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 成员按群缓存
+  }, [activeConvKey, auth?.token]);
+
+  /* Esc 关闭聊天详情（桌面侧栏/移动全屏） */
+  useEffect(() => {
+    if (!showInfo) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowInfo(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showInfo]);
+
+  const activePrefs: ConvPrefs = activeConvKey
+    ? convPrefsMap.get(activeConvKey) ?? { muted: false, pinned: false }
+    : { muted: false, pinned: false };
+
+  function handlePrefsChange(next: ConvPrefs) {
+    if (!activeConvKey) return;
+    saveConvPrefs(activeConvKey, next);
+    setConvPrefsMap((prev) => {
+      const n = new Map(prev);
+      n.set(activeConvKey, next);
+      return n;
+    });
+  }
+
+  function handleClearHistory() {
+    if (!activeConvKey) return;
+    setConvMessages((prev) => {
+      const n = new Map(prev);
+      n.delete(activeConvKey);
+      return n;
+    });
+    setUnreadMap((prev) => {
+      const n = new Map(prev);
+      n.delete(activeConvKey);
+      return n;
+    });
+  }
+
+  function handleDeleteConversation() {
+    handleClearHistory();
+    setShowInfo(false);
+    if (isMobile) goBack();
+    setActiveConvKey(null);
+  }
 
   /* ---- 断线重连后重拉当前会话 ----
      断线窗口内服务端不会补推消息，若不主动重拉，窗口内的消息要等刷新/切会话才出现。 */
@@ -690,7 +813,25 @@ function ChatPageInner() {
     }
 
     /* 断线时 send 返回 false：保留输入内容并提示，而不是清空后无声丢失。 */
-    const sent = wsSend({ type: isGroup ? 'group' : 'p2p', receiverId, content: wireContent });
+    /* @ 提及解析：文本中出现的 @成员名 → mentions id 列表；@全体成员（群主）→ mentionAll */
+    let mentions: number[] | undefined;
+    let mentionAll = false;
+    if (isGroup && groupMembers) {
+      if (trimmed.includes('@全体成员') && amOwner) {
+        mentionAll = true;
+      } else {
+        mentions = groupMembers
+          .filter((m) => trimmed.includes(`@${m.nickname || m.username}`))
+          .map((m) => m.id);
+      }
+    }
+    const sent = wsSend({
+      type: isGroup ? 'group' : 'p2p',
+      receiverId,
+      content: wireContent,
+      mentions: mentions && mentions.length > 0 ? mentions : undefined,
+      mentionAll: mentionAll || undefined,
+    });
     if (!sent) {
       setSearchError('当前未连接服务器，消息未发送，已保留在输入框中');
       setTimeout(() => setSearchError(''), 4000);
@@ -738,7 +879,104 @@ function ChatPageInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- subscribe 稳定引用
   }, [subscribe, userId]);
 
+  /* @ 候选集：@全体成员（群主）+ 按昵称/用户名过滤的成员 */
+  function mentionCandidates(
+    members: UserDTO[] | null,
+    query: string,
+    owner: boolean,
+  ): { id: number | 'ALL'; name: string }[] {
+    const out: { id: number | 'ALL'; name: string }[] = [];
+    if (owner) out.push({ id: 'ALL', name: '全体成员' });
+    const q = (query || '').toLowerCase();
+    for (const m of members ?? []) {
+      const name = m.nickname || m.username;
+      if (!q || name.toLowerCase().includes(q) || m.username.toLowerCase().includes(q)) {
+        out.push({ id: m.id, name });
+      }
+    }
+    return out.slice(0, 8);
+  }
+
+  /* 插入所选 @：把末段的 @query 替换为 @name + 空格，关候选 */
+  function pickMention(candidate: { id: number | 'ALL'; name: string } | undefined) {
+    if (!candidate) return;
+    setInputText((prev) => {
+      const parts = prev.split(/[\s]/);
+      parts[parts.length - 1] = `@${candidate.name} `;
+      return parts.join(' ');
+    });
+    setMentionPicker(null);
+  }
+
+  /* 会话是否存在未读的 @我 消息（有未读 + 该会话消息里 mentions 含我） */
+  function hasAtMe(convKey: string): boolean {
+    const msgs = convMessages.get(convKey) || [];
+    return msgs.some((m) => m.mentions && m.mentions.includes(userId));
+  }
+
+  /* 「有人@我」聚合：打开面板拉 /api/chat/mentions/me */
+  async function openMentionPanel() {
+    if (!auth) return;
+    setMentionPanel(true);
+    try {
+      const res = await apiFetch('/api/chat/mentions/me', {
+        headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token } },
+      );
+      if (res.ok) setMentionMsgs(await res.json());
+    } catch {
+      /* 网络错误：面板显示已加载的空态 */
+    }
+  }
+
+  /* 从详情面板主动开启 E2EE：拉对端公钥并协商（结果反映在 hasSession）。 */
+  async function handleInitE2ee(convKey: string) {
+    if (!auth || convKey.startsWith('group:')) return;
+    if (e2eeManager.hasSession(convKey)) return;
+    const peerId = convKey
+      .replace('p2p:', '')
+      .split(':')
+      .map(Number)
+      .find((id) => id !== userId);
+    if (!peerId) return;
+    try {
+      const r = await apiFetch(`/api/keys/${peerId}/bundle`, {
+        headers: { 'X-Auth-Token': auth.token } },
+      );
+      const bundle = r.ok ? await r.json() : null;
+      if (bundle?.identityKey && bundle?.signedPreKey) {
+        await e2eeManager.initiate(convKey, bundle);
+      }
+    } catch {
+      /* 网络错误：保持明文，不阻塞界面 */
+    }
+  }
+
+  /* 个人主页「发消息」入口：/app/chat?to={userId} → 打开对应私聊。
+     仅当该用户已是联系人（好友）时生效——非好友没有会话数据，走加好友路径。 */
+  const searchTo = useSearchParams()[0].get('to');
+  useEffect(() => {
+    const toId = searchTo ? parseInt(searchTo, 10) : NaN;
+    const key = !Number.isNaN(toId) && toId > 0
+      ? `p2p:${Math.min(userId, toId)}:${Math.max(userId, toId)}`
+      : null;
+    if (key && contacts.some((c) => c.key === key) && !activeConvKey) {
+      selectConv(key);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅入口参数驱动
+  }, [searchTo, contacts.length]);
+
   const activeContact = contacts.find((c) => c.key === activeConvKey);
+
+  /* 群成员 id→显示名（@ 高亮解析）；群主标记（@全体成员候选） */
+  const memberNames = useMemo(() => {
+    const m = new Map<number, string>();
+    if (groupMembers) {
+      for (const u of groupMembers) m.set(u.id, u.nickname || u.username);
+    }
+    return m;
+  }, [groupMembers]);
+  const amOwner =
+    activeContact?.type === 'group' && !!auth && activeContact.group?.ownerId === auth.userId;
   const rawMessages = activeConvKey ? convMessages.get(activeConvKey) || [] : [];
   /* E2EE：把密文消息透明解密后渲染（原始密文仍存在 convMessages 中） */
   const activeMessages = useE2eeDecrypt(rawMessages, activeConvKey);
@@ -809,12 +1047,15 @@ function ChatPageInner() {
     return undefined;
   }, [pendingRequests]);
 
+  /* 显示名 helper 必须声明在 sortedFriends 之前：sort 比较器在 useMemo 工厂里
+     立即执行，好友 ≥2 时会当场访问 friendName——声明在后即 TDZ 崩溃。
+     （此前所有 E2E 场景只有 1 个好友，sort 不调比较器，bug 一直静默。） */
+  const friendName = (f: UserDTO) => f.nickname || f.username;
+
   const sortedFriends = useMemo(() => {
     /* 按显示名排序：用户看到的是 nickname，按 username 排序会让列表顺序与标签不符。 */
     return [...friends].sort((a, b) => friendName(a).localeCompare(friendName(b)));
   }, [friends]);
-
-  const friendName = (f: UserDTO) => f.nickname || f.username;
 
   /* 按对象取稳定色相：同一个人在任何列表、任何时间都是同一个颜色 */
   const hueClass = (id: number | string) => styles[`hue${hueIndex(id)}` as keyof typeof styles] ?? '';
@@ -897,6 +1138,97 @@ function ChatPageInner() {
           </div>
         )}
 
+        <button
+          type="button"
+          className={styles.friendsEntryBtn}
+          onClick={() => navigate('/app/friends')}
+          aria-label={`新的朋友，${pendingRequests.length} 条待处理申请`}
+          title="新的朋友"
+        >
+          新的朋友
+          <button
+          type="button"
+          className={styles.friendsEntryBtn}
+          onClick={openMentionPanel}
+          aria-label="有人@我"
+          title="有人@我"
+        >
+          有人@我
+        </button>
+
+        {mentionPanel && (
+          <div className={styles.mentionPanel} role="dialog" aria-label="提到我的消息">
+            <div className={styles.mentionPanelHead}>
+              <span className={styles.mentionPanelTitle}>有人@我</span>
+              <button type="button" onClick={() => setMentionPanel(false)} aria-label="关闭">×</button>
+            </div>
+            {mentionMsgs.length === 0 ? (
+              <div className={styles.mentionEmpty}>还没有被 @ 的消息</div>
+            ) : (
+              mentionMsgs.map((m) => (
+                <button
+                  type="button"
+                  key={m.id}
+                  className={styles.mentionRow}
+                  onClick={() => {
+                    setMentionPanel(false);
+                    if (m.type === 'GROUP' && m.receiverId) selectConv(`group:${m.receiverId}`);
+                  }}
+                >
+                  <span className={styles.mentionRowMeta}>{m.senderName}</span>
+                  <span className={styles.mentionRowContent}>
+                    {(m.content || '').slice(0, 30)}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
+
+        {pendingRequests.length > 0 && (
+            <span className={styles.friendsEntryBadge}>{pendingRequests.length}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={styles.friendsEntryBtn}
+          onClick={openMentionPanel}
+          aria-label="有人@我"
+          title="有人@我"
+        >
+          有人@我
+        </button>
+
+        {mentionPanel && (
+          <div className={styles.mentionPanel} role="dialog" aria-label="提到我的消息">
+            <div className={styles.mentionPanelHead}>
+              <span className={styles.mentionPanelTitle}>有人@我</span>
+              <button type="button" onClick={() => setMentionPanel(false)} aria-label="关闭">×</button>
+            </div>
+            {mentionMsgs.length === 0 ? (
+              <div className={styles.mentionEmpty}>还没有被 @ 的消息</div>
+            ) : (
+              mentionMsgs.map((m) => (
+                <button
+                  type="button"
+                  key={m.id}
+                  className={styles.mentionRow}
+                  onClick={() => {
+                    setMentionPanel(false);
+                    if (m.type === 'GROUP' && m.receiverId) selectConv(`group:${m.receiverId}`);
+                  }}
+                >
+                  <span className={styles.mentionRowMeta}>{m.senderName}</span>
+                  <span className={styles.mentionRowContent}>
+                    {(m.content || '').slice(0, 30)}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
+
         {pendingRequests.length > 0 && (
           <div className={styles.requests}>
             <div className={styles.requestsTitle}>{pendingRequests.length} 条好友请求</div>
@@ -973,7 +1305,14 @@ function ChatPageInner() {
                   </button>
                 </div>
               ) : (
-                conversations.map((conv) => (
+                /* 置顶会话排最前（组内仍按最近活跃）；免打扰显示图标（列表仍保留未读数字） */
+                [...conversations]
+                  .sort((a, b) => {
+                    const pa = convPrefsMap.get(a.key)?.pinned ? 1 : 0;
+                    const pb = convPrefsMap.get(b.key)?.pinned ? 1 : 0;
+                    return pb - pa;
+                  })
+                  .map((conv) => (
                   <div
                     key={conv.key}
                     className={`${styles.row} ${conv.key === activeConvKey ? styles.rowActive : ''}`}
@@ -989,10 +1328,19 @@ function ChatPageInner() {
                     <div className={styles.rowBody}>
                       <div className={styles.rowTop}>
                         <span className={styles.rowName}>{conv.name}</span>
+                        {convPrefsMap.get(conv.key)?.pinned && (
+                          <PinIcon size={12} className={styles.rowFlag} aria-label="已置顶" />
+                        )}
+                        {convPrefsMap.get(conv.key)?.muted && (
+                          <BellOffIcon size={12} className={styles.rowFlag} aria-label="免打扰" />
+                        )}
                         <span className={styles.rowTime}>{formatTime(conv.lastTime)}</span>
                       </div>
                       <div className={styles.rowBottom}>
                         <span className={styles.rowPreview}>{conv.lastMessage}</span>
+                        {conv.unread > 0 && hasAtMe(conv.key) && (
+                          <span className={styles.atMeBadge}>有人@我</span>
+                        )}
                         {conv.unread > 0 && (
                           <span className={styles.badge}>{conv.unread > 99 ? '99+' : conv.unread}</span>
                         )}
@@ -1068,7 +1416,7 @@ function ChatPageInner() {
             <header className={styles.chatHeader}>
               {isMobile && (
                 <button className={styles.backBtn} onClick={goBack} aria-label="返回">
-                  <ArrowLeftIcon />
+                  <ArrowLeftIcon size={20} />
                 </button>
               )}
               <div
@@ -1077,6 +1425,9 @@ function ChatPageInner() {
                 }`}
               >
                 {activeContact.name.charAt(0).toUpperCase()}
+                {activeContact.type === 'p2p' && activeContact.user?.online && (
+                  <span className={styles.chatAvatarDot} aria-label="在线" />
+                )}
               </div>
               <div className={styles.chatMeta}>
                 <div className={styles.chatName}>{activeContact.name}</div>
@@ -1096,19 +1447,32 @@ function ChatPageInner() {
                     ) : (
                       '离线'
                     )
+                  ) : groupMembers ? (
+                    `${groupMembers.length} 人 · ${groupMembers.filter((m) => m.online).length} 人在线`
                   ) : (
-                    `群组 · ${activeContact.group?.memberCount || '?'} 人`
+                    `${activeContact.group?.memberCount ?? '?'} 人`
                   )}
                 </div>
               </div>
-              <button
-                className={styles.headerIconBtn}
-                onClick={() => setShowMessageSearch((v) => !v)}
-                aria-label="搜索消息"
-                title="搜索消息"
-              >
-                <SearchIcon size={18} />
-              </button>
+              <div className={styles.headerActions}>
+                <button
+                  className={styles.headerIconBtn}
+                  onClick={() => setShowMessageSearch((v) => !v)}
+                  aria-label="搜索消息"
+                  title="搜索消息"
+                >
+                  <SearchIcon size={18} />
+                </button>
+                <button
+                  className={styles.headerIconBtn}
+                  onClick={() => setShowInfo((v) => !v)}
+                  aria-label="聊天详情"
+                  aria-expanded={showInfo}
+                  title="聊天详情"
+                >
+                  <MoreHorizontalIcon size={18} />
+                </button>
+              </div>
             </header>
 
             {showMessageSearch && activeConvKey && (
@@ -1131,6 +1495,11 @@ function ChatPageInner() {
                     contactType={activeContact.type}
                     onRecall={handleRecall}
                     onEdit={(m) => startEdit(m)}
+                    memberNames={memberNames}
+                    onOpenProfile={(uid) => {
+                      const u = groupMembers?.find((m) => m.id === uid);
+                      if (u) setCardUser(u);
+                    }}
                   />
                 )}
               </div>
@@ -1224,6 +1593,15 @@ function ChatPageInner() {
                   }}
                   onChange={(e) => {
                     setInputText(e.target.value);
+                    /* @ 候选：群聊中输入以 @ 起始的末段 → 打开候选（@ 后缀做过滤） */
+                    if (activeConvKey?.startsWith('group:') && groupMembers) {
+                      const seg = e.target.value.split(/[\s]/).pop() ?? '';
+                      if (seg.startsWith('@') && seg.length >= 1) {
+                        setMentionPicker({ query: seg.slice(1), index: 0 });
+                      } else if (mentionPicker) {
+                        setMentionPicker(null);
+                      }
+                    }
                     // 输入中提示：仅 P2P 会话有效（后端 typing 按 p2p 会话键分发），3 秒节流避免刷屏。
                     if (!e.target.value || !activeConvKey || !activeConvKey.startsWith('p2p:')) return;
                     const now = Date.now();
@@ -1241,12 +1619,54 @@ function ChatPageInner() {
                     if (receiverId) wsSend({ type: 'typing', receiverId });
                   }}
                   onKeyDown={(e) => {
+                    /* @ 候选键盘导航：↑↓ 移动，Enter 插入所选（不发送消息） */
+                    if (mentionPicker) {
+                      const candidates = mentionCandidates(groupMembers, mentionPicker.query, amOwner);
+                      if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setMentionPicker({ ...mentionPicker, index: (mentionPicker.index + 1) % candidates.length });
+                        return;
+                      }
+                      if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setMentionPicker({
+                          ...mentionPicker,
+                          index: (mentionPicker.index - 1 + candidates.length) % candidates.length,
+                        });
+                        return;
+                      }
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        pickMention(candidates[mentionPicker.index]);
+                        return;
+                      }
+                      if (e.key === 'Escape') {
+                        setMentionPicker(null);
+                        return;
+                      }
+                    }
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
                       handleSend();
                     }
                   }}
                 />
+                {mentionPicker && groupMembers && (
+                  <div className={styles.mentionList} role="listbox" aria-label="@ 提及候选">
+                    {mentionCandidates(groupMembers, mentionPicker.query, amOwner).map((c, i) => (
+                      <button
+                        type="button"
+                        key={String(c.id)}
+                        className={`${styles.mentionItem} ${i === mentionPicker.index ? styles.mentionItemActive : ''}`}
+                        role="option"
+                        aria-selected={i === mentionPicker.index}
+                        onClick={() => pickMention(c)}
+                      >
+                        {c.id === 'ALL' ? '@全体成员' : `@${c.name}`}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <button className={styles.sendBtn} onClick={handleSend} disabled={!inputText.trim()} aria-label="发送">
                   <SendIcon size={18} />
                 </button>
@@ -1261,6 +1681,49 @@ function ChatPageInner() {
           </div>
         )}
       </main>
+
+      {showInfo && activeContact && activeConvKey && (
+        <ChatInfoPanel
+          variant={isMobile ? 'mobile' : 'desktop'}
+          contact={activeContact}
+          convKey={activeConvKey}
+          onClose={() => setShowInfo(false)}
+          onSearchRecords={() => {
+            setShowInfo(isMobile ? false : true);
+            setShowMessageSearch(true);
+          }}
+          onClearHistory={handleClearHistory}
+          onDeleteConversation={handleDeleteConversation}
+          e2eeActive={activeConvKey.startsWith('p2p:') && e2eeManager.hasSession(activeConvKey)}
+          onToggleE2ee={() => {
+            if (activeConvKey.startsWith('p2p:')) void handleInitE2ee(activeConvKey);
+          }}
+          onMentionAll={() => {
+            setInputText((prev) => `${prev}@全体成员 `);
+            if (isMobile) setShowInfo(false);
+          }}
+          prefs={activePrefs}
+          onPrefsChange={handlePrefsChange}
+          members={groupMembers}
+          membersError={groupMembersError}
+          onMemberClick={(m) => setCardUser(m)}
+        />
+      )}
+
+      {cardUser && auth && (
+        <UserCard
+          user={cardUser}
+          isFriend={friends.some((f) => f.id === cardUser.id)}
+          requestSent={sentRequestIds.has(cardUser.id)}
+          myGroups={groups}
+          onClose={() => setCardUser(null)}
+          onMessage={(u) => {
+            setCardUser(null);
+            selectConv(`p2p:${Math.min(userId, u.id)}:${Math.max(userId, u.id)}`);
+          }}
+          onRequestSent={(uid) => setSentRequestIds((prev) => new Set(prev).add(uid))}
+        />
+      )}
 
       {showGroupModal && (
         <CreateGroupModal

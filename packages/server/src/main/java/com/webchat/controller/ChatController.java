@@ -222,6 +222,17 @@ public class ChatController {
         return chatService.searchMessages(keyword, me.getId(), convKey, limit);
     }
 
+    /** 「@我的」聚合：提到我的全部消息（跳转定位由前端完成）。 */
+    @GetMapping("/mentions/me")
+    public List<MessageDTO> mentionsMe(
+            @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
+                    String xAuth,
+            @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
+                    String auth) {
+        User me = authentication.authenticate(xAuth, auth);
+        return chatService.getMentionsForMe(me.getId());
+    }
+
     /** 未读数回填：前端刷新页面后从服务端恢复徽标（此前徽标是纯前端会话态，刷新即丢）。 */
     @GetMapping("/unread")
     public Map<String, Long> unread(

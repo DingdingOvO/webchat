@@ -1,0 +1,360 @@
+/* 聊天详情：桌面侧栏 / 移动全屏两形态共用内容，外壳尺寸由 variant 控制。 */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.desktop {
+  width: 300px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+}
+
+.mobile {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+}
+
+/* ===================== 头部 ===================== */
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-4) var(--s-4);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.headAvatar {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--t-md);
+  font-weight: 700;
+  color: var(--text-on-accent);
+  flex-shrink: 0;
+}
+
+.headAvatarP2p {
+  background: var(--accent);
+}
+
+.headAvatarGroup {
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+}
+
+.headDot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--r-full);
+  background: var(--ok, #2e9e5b);
+  border: 2px solid var(--surface);
+}
+
+.headMeta {
+  flex: 1;
+  min-width: 0;
+}
+
+.headName {
+  font-size: var(--t-md);
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headSub {
+  font-size: var(--t-xs);
+  color: var(--text-tertiary);
+  margin-top: 2px;
+}
+
+.closeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.closeBtn:hover {
+  color: var(--text);
+  background: var(--surface-sunken);
+}
+
+/* ===================== 内容 ===================== */
+
+.body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--s-3) var(--s-3) var(--s-6);
+}
+
+.section {
+  margin-bottom: var(--s-4);
+}
+
+.sectionTitle {
+  padding: var(--s-2) var(--s-2) var(--s-1);
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--text-tertiary);
+  letter-spacing: 0.04em;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s-2) var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--t-sm);
+  cursor: pointer;
+  text-align: left;
+}
+
+.row:hover {
+  background: var(--surface-sunken);
+}
+
+.rowStatic {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: 36px;
+  padding: var(--s-1) var(--s-2);
+  color: var(--text);
+  font-size: var(--t-sm);
+}
+
+.rowIcon {
+  color: var(--text-tertiary);
+  flex-shrink: 0;
+}
+
+.rowLabel {
+  flex: 1;
+}
+
+.rowValue {
+  font-size: var(--t-xs);
+  color: var(--text-tertiary);
+}
+
+.rowChevron {
+  color: var(--text-tertiary);
+}
+
+/* 开关视觉（按钮语义由 aria-pressed 承担） */
+.switch {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-xs);
+  border: 1.5px solid var(--border-strong, var(--border));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-on-accent);
+  flex-shrink: 0;
+}
+
+.switchOn {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* ===================== 成员 ===================== */
+
+.memberSearch {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-2) 0;
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text-tertiary);
+}
+
+.memberSearchInput {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--t-sm);
+  outline: none;
+}
+
+.memberList {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.memberRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  padding: var(--s-1) var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  font-size: var(--t-sm);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.memberRow:hover {
+  background: var(--surface-sunken);
+}
+
+.memberAvatar {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-full);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--t-xs);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.memberDot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-full);
+  background: var(--ok, #2e9e5b);
+  border: 2px solid var(--surface);
+}
+
+.memberName {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ownerBadge {
+  font-size: var(--t-xs);
+  color: var(--accent-text);
+  background: var(--accent-subtle);
+  border-radius: var(--r-xs);
+  padding: 1px var(--s-1);
+  flex-shrink: 0;
+}
+
+.memberEmpty {
+  padding: var(--s-2);
+  font-size: var(--t-xs);
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+/* ===================== 危险区 ===================== */
+
+.dangerSection .sectionTitle {
+  color: var(--danger);
+}
+
+.danger {
+  color: var(--danger);
+}
+
+.danger .rowIcon {
+  color: var(--danger);
+}
+
+.danger:hover {
+  background: var(--danger-subtle, rgba(220, 53, 69, 0.08));
+}
+
+/* ===================== 确认弹窗 ===================== */
+
+.confirm {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-4);
+}
+
+.confirmCard {
+  max-width: 280px;
+  width: 100%;
+  padding: var(--s-4);
+  background: var(--surface);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-app);
+}
+
+.confirmText {
+  font-size: var(--t-sm);
+  color: var(--text);
+  line-height: 1.6;
+}
+
+.confirmActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.confirmCancel {
+  padding: var(--s-1) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--t-sm);
+  cursor: pointer;
+}
+
+.confirmDanger {
+  padding: var(--s-1) var(--s-3);
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--danger);
+  color: var(--text-on-accent);
+  font-size: var(--t-sm);
+  cursor: pointer;
+}

@@ -10,5 +10,7 @@ public interface FriendRequestRepository extends JpaRepository<FriendRequest, Lo
 
     List<FriendRequest> findByFromUserId(Long fromUserId);
 
+    List<FriendRequest> findByFromUserIdAndStatus(Long fromUserId, FriendRequest.Status status);
+
     Optional<FriendRequest> findByFromUserIdAndToUserId(Long fromUserId, Long toUserId);
 }
