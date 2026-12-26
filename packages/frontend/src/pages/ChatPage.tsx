@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { hueIndex } from '../components/avatarHue';
 import ChatInfoPanel, { loadConvPrefs, saveConvPrefs, type ConvPrefs } from '../components/ChatInfoPanel';
+import UserCard from '../components/UserCard';
 import CreateGroupModal from '../components/CreateGroupModal';
 import { buildContacts, buildConversations } from '../components/conversations';
 import {
@@ -75,6 +76,9 @@ function ChatPageInner() {
   const [convPrefsMap, setConvPrefsMap] = useState<Map<string, ConvPrefs>>(new Map());
   const [groupMembers, setGroupMembers] = useState<UserDTO[] | null>(null);
   const [groupMembersError, setGroupMembersError] = useState('');
+  /* 资料卡（点群成员/私聊会话头像弹出）与我已发出的申请集合（卡上显示「已申请」） */
+  const [cardUser, setCardUser] = useState<UserDTO | null>(null);
+  const [sentRequestIds, setSentRequestIds] = useState<Set<number>>(new Set());
   const [showChat, setShowChat] = useState(false);
   /* 会话内消息搜索面板开关 */
   const [showMessageSearch, setShowMessageSearch] = useState(false);
@@ -123,6 +127,23 @@ function ChatPageInner() {
       }
     })();
   }, [auth, userId]);
+
+  /* ---- 挂载时拉「我发出的申请」——资料卡的「已申请」态与新的朋友页共用 ---- */
+  useEffect(() => {
+    if (!auth) return;
+    (async () => {
+      try {
+        const res = await apiFetch('/api/users/friend-requests/sent', {
+          headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
+        });
+        if (!res.ok) return;
+        const data: { toUserId?: number; fromUserId?: number }[] = await res.json();
+        setSentRequestIds(new Set(data.map((r) => r.toUserId ?? r.fromUserId ?? 0)));
+      } catch {
+        /* 拉不到就当无发出申请（卡上仍可点加好友） */
+      }
+    })();
+  }, [auth]);
 
   /* ---- 挂载时从服务端回填未读徽标 ----
      此前徽标是纯前端会话态，刷新页面即全丢，而服务端 Redis 里的计数仍在累积。 */
@@ -930,12 +951,15 @@ function ChatPageInner() {
     return undefined;
   }, [pendingRequests]);
 
+  /* 显示名 helper 必须声明在 sortedFriends 之前：sort 比较器在 useMemo 工厂里
+     立即执行，好友 ≥2 时会当场访问 friendName——声明在后即 TDZ 崩溃。
+     （此前所有 E2E 场景只有 1 个好友，sort 不调比较器，bug 一直静默。） */
+  const friendName = (f: UserDTO) => f.nickname || f.username;
+
   const sortedFriends = useMemo(() => {
     /* 按显示名排序：用户看到的是 nickname，按 username 排序会让列表顺序与标签不符。 */
     return [...friends].sort((a, b) => friendName(a).localeCompare(friendName(b)));
   }, [friends]);
-
-  const friendName = (f: UserDTO) => f.nickname || f.username;
 
   /* 按对象取稳定色相：同一个人在任何列表、任何时间都是同一个颜色 */
   const hueClass = (id: number | string) => styles[`hue${hueIndex(id)}` as keyof typeof styles] ?? '';
@@ -1017,6 +1041,19 @@ function ChatPageInner() {
             <span>{requestToast}</span>
           </div>
         )}
+
+        <button
+          type="button"
+          className={styles.friendsEntryBtn}
+          onClick={() => navigate('/app/friends')}
+          aria-label={`新的朋友，${pendingRequests.length} 条待处理申请`}
+          title="新的朋友"
+        >
+          新的朋友
+          {pendingRequests.length > 0 && (
+            <span className={styles.friendsEntryBadge}>{pendingRequests.length}</span>
+          )}
+        </button>
 
         {pendingRequests.length > 0 && (
           <div className={styles.requests}>
@@ -1436,6 +1473,22 @@ function ChatPageInner() {
           onPrefsChange={handlePrefsChange}
           members={groupMembers}
           membersError={groupMembersError}
+          onMemberClick={(m) => setCardUser(m)}
+        />
+      )}
+
+      {cardUser && auth && (
+        <UserCard
+          user={cardUser}
+          isFriend={friends.some((f) => f.id === cardUser.id)}
+          requestSent={sentRequestIds.has(cardUser.id)}
+          myGroups={groups}
+          onClose={() => setCardUser(null)}
+          onMessage={(u) => {
+            setCardUser(null);
+            selectConv(`p2p:${Math.min(userId, u.id)}:${Math.max(userId, u.id)}`);
+          }}
+          onRequestSent={(uid) => setSentRequestIds((prev) => new Set(prev).add(uid))}
         />
       )}
 

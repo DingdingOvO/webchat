@@ -72,6 +72,16 @@ public class UserController {
         return ResponseEntity.ok(Map.of("ok", true));
     }
 
+    @GetMapping("/friend-requests/sent")
+    public List<?> sentRequests(
+            @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)
+                    String xAuth,
+            @RequestHeader(value = AuthenticationSupport.HEADER_AUTHORIZATION, required = false)
+                    String auth) {
+        User me = authentication.authenticate(xAuth, auth);
+        return userService.getSentRequests(me.getId());
+    }
+
     @GetMapping("/friend-requests/pending")
     public List<?> pendingRequests(
             @RequestHeader(value = AuthenticationSupport.HEADER_X_AUTH_TOKEN, required = false)

@@ -59,6 +59,8 @@ interface Props {
   /** 群成员数据（由 ChatPage 统一拉取，头部统计与面板共用；null=加载中）。 */
   members: UserDTO[] | null;
   membersError: string;
+  /** 点击成员行 → 弹资料卡（加好友/发消息闭环）。 */
+  onMemberClick?: (member: UserDTO) => void;
 }
 
 export default function ChatInfoPanel({
@@ -76,6 +78,7 @@ export default function ChatInfoPanel({
   onPrefsChange,
   members,
   membersError,
+  onMemberClick,
 }: Props) {
   const { auth } = useAuth();
   void convKey; // 会话键暂不在面板内直接使用（父层已绑定）
@@ -208,14 +211,21 @@ export default function ChatInfoPanel({
             <div className={styles.memberList} role="list" aria-label="群成员">
               {membersError && <div className={styles.memberEmpty}>{membersError}</div>}
               {filteredMembers?.map((m) => (
-                <div key={m.id} className={styles.memberRow} role="listitem">
+                <button
+                  type="button"
+                  key={m.id}
+                  className={styles.memberRow}
+                  role="listitem"
+                  onClick={() => onMemberClick?.(m)}
+                  aria-label={`查看 ${m.nickname || m.username} 的资料卡`}
+                >
                   <span className={styles.memberAvatar}>
                     {(m.nickname || m.username).charAt(0).toUpperCase()}
                     {m.online && <span className={styles.memberDot} />}
                   </span>
                   <span className={styles.memberName}>{m.nickname || m.username}</span>
                   {m.id === ownerId && <span className={styles.ownerBadge}>群主</span>}
-                </div>
+                </button>
               ))}
               {filteredMembers && filteredMembers.length === 0 && !membersError && (
                 <div className={styles.memberEmpty}>没有匹配的成员</div>

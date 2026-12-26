@@ -89,6 +89,26 @@ public class UserService {
                 .toList();
     }
 
+    /** 我发出的待处理申请（「新的朋友」页发出栏）：DTO 的 from 字段填接收方资料。 */
+    public List<com.webchat.dto.FriendRequestDTO> getSentRequests(Long userId) {
+        return requestRepo
+                .findByFromUserIdAndStatus(userId, FriendRequest.Status.PENDING)
+                .stream()
+                .map(
+                        req -> {
+                            var to =
+                                    userRepo.findById(req.getToUserId())
+                                            .orElseGet(() -> new User("已注销", "", "已注销"));
+                            return new com.webchat.dto.FriendRequestDTO(
+                                    req.getId(),
+                                    req.getToUserId(),
+                                    to.getUsername(),
+                                    to.getNickname(),
+                                    req.getCreatedAt());
+                        })
+                .toList();
+    }
+
     private com.webchat.dto.FriendRequestDTO toRequestDTO(FriendRequest req) {
         var from =
                 userRepo.findById(req.getFromUserId()).orElseGet(() -> new User("已注销", "", "已注销"));

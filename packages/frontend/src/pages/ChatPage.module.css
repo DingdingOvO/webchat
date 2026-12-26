@@ -1399,3 +1399,37 @@
   color: var(--text-tertiary);
   flex-shrink: 0;
 }
+
+/* ===================== 新的朋友入口（#127） ===================== */
+
+.friendsEntryBtn {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-2) var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--t-sm);
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease);
+}
+
+.friendsEntryBtn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.friendsEntryBadge {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--r-full);
+  background: var(--danger);
+  color: var(--text-on-accent);
+  font-size: var(--t-xs);
+  line-height: 17px;
+  text-align: center;
+}

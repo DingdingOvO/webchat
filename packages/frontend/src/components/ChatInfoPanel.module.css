@@ -223,10 +223,15 @@
   display: flex;
   align-items: center;
   gap: var(--s-2);
+  width: 100%;
   padding: var(--s-1) var(--s-2);
+  border: none;
   border-radius: var(--r-sm);
+  background: transparent;
   font-size: var(--t-sm);
   color: var(--text);
+  cursor: pointer;
+  text-align: left;
 }
 
 .memberRow:hover {

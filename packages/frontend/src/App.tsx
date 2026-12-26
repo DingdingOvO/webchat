@@ -9,6 +9,7 @@ import { WebSocketProvider } from './context/WebSocketContext';
 import ChatPage from './pages/ChatPage';
 import DocsPage from './pages/DocsPage';
 import FeedbackPage from './pages/FeedbackPage';
+import FriendsPage from './pages/FriendsPage';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
@@ -87,6 +88,14 @@ function AppRoutes() {
             element={
               <ProtectedRoute>
                 <SettingsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/app/friends"
+            element={
+              <ProtectedRoute>
+                <FriendsPage />
               </ProtectedRoute>
             }
           />
