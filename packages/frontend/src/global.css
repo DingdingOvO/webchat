@@ -320,3 +320,21 @@ a:hover {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+/* @ 提及高亮胶囊（消息文本内联；MessageList 用字符串类名引用，故放全局） */
+.mention-chip {
+  display: inline-block;
+  padding: 0 6px;
+  margin: 0 1px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  font-size: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mention-chip:hover {
+  background: var(--accent);
+  color: var(--text-on-accent);
+}

@@ -26,4 +26,10 @@ public interface MessageRepository extends MongoRepository<MessageDoc, String> {
                     + " 'recalled': { $ne: true } }")
     List<MessageDoc> searchByKeywordAndConversation(
             @Param("keyword") String keyword, @Param("convKey") String convKey, Pageable pageable);
+
+    /** 提到我的消息（@我的聚合）：mentions 数组包含 userId。 */
+    List<MessageDoc> findByMentionsContaining(Long userId);
+
+    org.springframework.data.domain.Page<MessageDoc> findByMentionsContaining(
+            Long userId, org.springframework.data.domain.Pageable pageable);
 }

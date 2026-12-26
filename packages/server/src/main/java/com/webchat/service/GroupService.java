@@ -108,6 +108,13 @@ public class GroupService {
                 .toList();
     }
 
+    /** 群主判定（@全体成员权限、群管理入口共用）。 */
+    public boolean isOwner(Long groupId, Long userId) {
+        return groupRepo.findById(groupId)
+                .map(g -> userId != null && userId.equals(g.getOwnerId()))
+                .orElse(false);
+    }
+
     public List<Long> getGroupMemberIds(Long groupId) {
         String cached = redis.opsForValue().get(GROUP_MEMBERS_KEY_PREFIX + groupId);
         if (cached != null) {

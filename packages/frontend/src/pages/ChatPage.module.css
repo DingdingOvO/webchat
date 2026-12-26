@@ -18,6 +18,7 @@
 /* ===================== 侧栏 ===================== */
 
 .sidebar {
+  position: relative; /* 有人@我聚合浮层的锚点 */
   width: var(--sidebar);
   min-width: var(--sidebar);
   height: 100%;
@@ -792,6 +793,7 @@
 
 /* 输入区 */
 .composer {
+  position: relative; /* @ 候选浮层的定位锚点 */
   flex-shrink: 0;
   padding: var(--s-3) var(--s-5) var(--s-5);
   background: var(--surface);
@@ -1432,4 +1434,128 @@
   font-size: var(--t-xs);
   line-height: 17px;
   text-align: center;
+}
+
+/* ===================== @ 提及（#129） ===================== */
+
+/* composer 上的候选浮层（@ 触发） */
+.mentionList {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: var(--s-3);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: var(--s-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-app);
+}
+
+.mentionItem {
+  padding: var(--s-2) var(--s-3);
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--t-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.mentionItemActive,
+.mentionItem:hover {
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+}
+
+/* 会话行内「有人@我」小徽标（青绿弱化，区别于红色未读数字） */
+.atMeBadge {
+  flex-shrink: 0;
+  padding: 0 5px;
+  height: 17px;
+  border-radius: var(--r-xs);
+  background: var(--accent-subtle);
+  color: var(--accent-text);
+  font-size: var(--t-xs);
+  line-height: 17px;
+}
+
+/* 「有人@我」聚合浮层（侧栏入口触发） */
+.mentionPanel {
+  position: absolute;
+  top: 110px;
+  left: var(--s-3);
+  right: var(--s-3);
+  z-index: 30;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-app);
+}
+
+.mentionPanelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--s-1) var(--s-1);
+}
+
+.mentionPanelTitle {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.mentionPanelHead button {
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: var(--t-md);
+  cursor: pointer;
+}
+
+.mentionRow {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: var(--s-2);
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mentionRow:hover {
+  background: var(--surface-sunken);
+}
+
+.mentionRowMeta {
+  font-size: var(--t-xs);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.mentionRowContent {
+  font-size: var(--t-sm);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mentionEmpty {
+  padding: var(--s-3);
+  text-align: center;
+  font-size: var(--t-xs);
+  color: var(--text-tertiary);
 }

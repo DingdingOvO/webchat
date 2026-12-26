@@ -11,7 +11,8 @@ public record MessageDTO(
         String content,
         Instant createdAt,
         Boolean recalled,
-        Boolean edited) {
+        Boolean edited,
+        java.util.List<Long> mentions) {
 
     /** 兼容旧调用（未撤回/未编辑）：标记按 null 处理。 */
     public MessageDTO(
@@ -23,7 +24,7 @@ public record MessageDTO(
             String content,
             Instant createdAt,
             Boolean recalled) {
-        this(id, senderId, senderName, receiverId, type, content, createdAt, recalled, null);
+        this(id, senderId, senderName, receiverId, type, content, createdAt, recalled, null, null);
     }
 
     /** 最初的 7 参构造（兼容历史调用点）。 */
@@ -35,6 +36,6 @@ public record MessageDTO(
             String type,
             String content,
             Instant createdAt) {
-        this(id, senderId, senderName, receiverId, type, content, createdAt, null, null);
+        this(id, senderId, senderName, receiverId, type, content, createdAt, null, null, null);
     }
 }

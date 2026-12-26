@@ -73,6 +73,61 @@ public class ChatService {
     private static final String IMAGE_PREFIX = "data:image/";
 
     /**
+     * 发送群消息（带 @ 提及）。
+     *
+     * <p>契约：mentions 只在群消息里有效且每个被 @ 者必须是群成员（防借提醒通道
+     * 注入任意打扰）；mentionAll（@全体成员）仅群主可用，服务端展开为除发送者外
+     * 的全部成员。mentions 持久化并随消息返回——前端据此渲染高亮与「有人@我」。
+     */
+    public MessageDTO sendMessageWithMentions(
+            Long senderId, Long receiverId, String type, String content,
+            java.util.List<Long> rawMentions) {
+        return sendMessageWithMentions(senderId, receiverId, type, content, rawMentions, false);
+    }
+
+    public MessageDTO sendMessageWithMentions(
+            Long senderId, Long receiverId, String type, String content,
+            java.util.List<Long> rawMentions, boolean mentionAll) {
+        String protoType = switch (type == null ? "" : type.toLowerCase()) {
+            case "group" -> GROUP;
+            default -> P2P;
+        };
+        if (rawMentions != null && !rawMentions.isEmpty() && !GROUP.equals(protoType)) {
+            throw new BusinessException("@ 提及只支持群消息");
+        }
+        java.util.List<Long> finalMentions = rawMentions;
+        if (GROUP.equals(protoType)) {
+            java.util.List<Long> memberIds = groupService.getGroupMemberIds(receiverId);
+            if (mentionAll) {
+                // @全体成员：仅群主。群主身份以群成员表里的 owner 为准。
+                if (!groupService.isOwner(receiverId, senderId)) {
+                    throw new ForbiddenException("仅群主可以 @全体成员");
+                }
+                finalMentions = memberIds.stream().filter(id -> !id.equals(senderId)).toList();
+            }
+            if (finalMentions != null && !finalMentions.isEmpty()) {
+                for (Long m : finalMentions) {
+                    if (!memberIds.contains(m)) {
+                        throw new BusinessException("被 @ 的用户不在群内: " + m);
+                    }
+                }
+            }
+        }
+        MessageDTO dto = sendMessage(senderId, receiverId, protoType, content);
+        // 回填 mentions 并二次落库（sendMessage 已 save 无 mentions 的版本；
+        // 为保持 sendMessage 单一职责，此处补写 mentions 的增量更新）
+        java.util.List<Long> persisted = finalMentions;
+        msgRepo.findById(dto.id()).ifPresent(doc -> {
+            doc.setMentions(persisted);
+            msgRepo.save(doc);
+        });
+        return new MessageDTO(
+                dto.id(), dto.senderId(), dto.senderName(), dto.receiverId(),
+                dto.type(), dto.content(), dto.createdAt(), dto.recalled(),
+                dto.edited(), persisted);
+    }
+
+    /**
      * 发送图片消息。
      *
      * <p>图片走 HTTP POST 而不是 WS 帧：单张图即 ~700KB base64，塞进 WS 会撞 64KB 文本帧 缓冲（1009 断线）。HTTP 发送 +
@@ -273,7 +328,8 @@ public class ChatService {
                 doc.getContent(),
                 doc.getCreatedAt(),
                 doc.getRecalled(),
-                doc.getEdited());
+                doc.getEdited(),
+                doc.getMentions());
     }
 
     public MessageDTO sendMessage(Long senderId, Long receiverId, String type, String content) {
@@ -328,6 +384,16 @@ public class ChatService {
      *
      * <p>会话历史是参与方的私密数据：调用方不是 p2p 参与者或群成员时必须拒绝，否则任何持有效 token 的用户都能枚举 convKey 遍历他人聊天记录（IDOR）。
      */
+    /** 「@我的」聚合：提到我的全部消息（按时间倒序，仅群消息会有 mentions）。 */
+    public List<MessageDTO> getMentionsForMe(Long userId) {
+        return msgRepo.findByMentionsContaining(userId).stream()
+                .sorted(java.util.Comparator.comparing(
+                        MessageDoc::getCreatedAt,
+                        java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
+                .map(this::toDTO)
+                .toList();
+    }
+
     /** 当前用户的全部未读数（会话键 → 数量），供前端挂载时回填徽标（刷新不丢）。 */
     public Map<String, Long> getUnreadCounts(Long userId) {
         return stateStore.getAllUnreadCounts(userId);
@@ -399,7 +465,8 @@ public class ChatService {
                                                         d.getContent(),
                                                         d.getCreatedAt(),
                                                         d.getRecalled(),
-                                                        d.getEdited()),
+                                                        d.getEdited(),
+                                                        d.getMentions()),
                                         (a, b) -> a,
                                         LinkedHashMap::new));
 

@@ -33,6 +33,9 @@ public class MessageDoc {
     /** 编辑标记：true 时 content 为编辑后版本，读取方渲染「已编辑」角标。 */
     private Boolean edited;
 
+    /** @ 提及的用户 id 列表（群消息；全体成员已展开）。 */
+    private java.util.List<Long> mentions;
+
     @Indexed private Instant createdAt;
 
     public MessageDoc() {}
@@ -123,6 +126,14 @@ public class MessageDoc {
 
     public void setEdited(Boolean edited) {
         this.edited = edited;
+    }
+
+    public java.util.List<Long> getMentions() {
+        return mentions;
+    }
+
+    public void setMentions(java.util.List<Long> mentions) {
+        this.mentions = mentions;
     }
 
     public Instant getCreatedAt() {

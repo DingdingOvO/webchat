@@ -213,7 +213,21 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                     case "group" -> GROUP;
                     default -> type;
                 };
-        MessageDTO dto = chatService.sendMessage(userId, receiverId, protoType, content);
+        /* @ 提及：群消息帧可携带 mentions（用户 id 列表）与 mentionAll（@全体成员）。
+           校验（成员身份/群主权限）由 service 统一执行。 */
+        Object mentionsObj = payload.get("mentions");
+        Object mentionAllObj = payload.get("mentionAll");
+        boolean hasMentions = GROUP.equals(protoType)
+                && (mentionsObj instanceof java.util.List<?> || Boolean.TRUE.equals(mentionAllObj));
+        MessageDTO dto = hasMentions
+                ? chatService.sendMessageWithMentions(
+                        userId,
+                        receiverId,
+                        protoType,
+                        content,
+                        toLongList(mentionsObj),
+                        Boolean.TRUE.equals(mentionAllObj))
+                : chatService.sendMessage(userId, receiverId, protoType, content);
         try {
             String json = mapper.writeValueAsString(Map.of("action", "message", "data", dto));
             // 所有推送一律走 Redis Pub/Sub：发布方不再直接投递本实例会话，
@@ -234,7 +248,12 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
         if (GROUP.equals(protoType)) {
             for (Long memberId : groupService.getGroupMemberIds(receiverId)) {
                 if (!memberId.equals(userId)) {
-                    webPushService.notifyNewMessage(memberId, dto.senderName());
+                    /* @ 定向提醒：被 @ 者的推送文案带「@我」，比普通群消息更醒目 */
+                    String pushName =
+                            dto.mentions() != null && dto.mentions().contains(memberId)
+                                    ? dto.senderName() + "（@我）"
+                                    : dto.senderName();
+                    webPushService.notifyNewMessage(memberId, pushName);
                 }
             }
         } else {
@@ -365,6 +384,21 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 LOG.debug("发送错误帧失败: {}", LogSanitizer.safe(String.valueOf(ex.getMessage())));
             }
         }
+    }
+
+    private static java.util.List<Long> toLongList(Object raw) {
+        if (!(raw instanceof java.util.List<?> list)) {
+            return java.util.List.of();
+        }
+        java.util.List<Long> out = new java.util.ArrayList<>();
+        for (Object o : list) {
+            try {
+                out.add(Long.parseLong(o.toString()));
+            } catch (NumberFormatException ex) {
+                throw new BusinessException("mentions 必须是用户 id 列表");
+            }
+        }
+        return out;
     }
 
     private static String reasonOf(RuntimeException ex) {
