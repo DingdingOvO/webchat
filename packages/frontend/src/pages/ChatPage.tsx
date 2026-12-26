@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { hueIndex } from '../components/avatarHue';
+import ChatInfoPanel, { loadConvPrefs, saveConvPrefs, type ConvPrefs } from '../components/ChatInfoPanel';
 import CreateGroupModal from '../components/CreateGroupModal';
 import { buildContacts, buildConversations } from '../components/conversations';
 import {
   AddIcon,
   ArrowLeftIcon,
   BellIcon,
+  BellOffIcon,
   ChatIcon,
   CheckmarkIcon,
   DismissIcon,
   ImageIcon,
+  MoreHorizontalIcon,
+  PinIcon,
   SearchIcon,
   SendIcon,
   SignOutIcon,
@@ -65,6 +69,12 @@ function ChatPageInner() {
   /* 编辑中：进入编辑态（气泡变输入框）的消息 id */
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
+  /* 聊天详情（···）：移动端全屏 / 桌面右侧栏 */
+  const [showInfo, setShowInfo] = useState(false);
+  /* 会话本地偏好（免打扰/置顶）与群成员（头部统计与详情面板共用一次拉取） */
+  const [convPrefsMap, setConvPrefsMap] = useState<Map<string, ConvPrefs>>(new Map());
+  const [groupMembers, setGroupMembers] = useState<UserDTO[] | null>(null);
+  const [groupMembersError, setGroupMembersError] = useState('');
   const [showChat, setShowChat] = useState(false);
   /* 会话内消息搜索面板开关 */
   const [showMessageSearch, setShowMessageSearch] = useState(false);
@@ -239,8 +249,96 @@ function ChatPageInner() {
         return n;
       });
       wsSend({ type: 'read', conversationKey: activeConvKey });
+      // 会话偏好（免打扰/置顶）与本地缓存合并
+      setConvPrefsMap((prev) => {
+        if (prev.has(activeConvKey)) return prev;
+        const n = new Map(prev);
+        n.set(activeConvKey, loadConvPrefs(activeConvKey));
+        return n;
+      });
     }
   }, [activeConvKey, loadMessages, wsSend]);
+
+  /* 群会话的成员列表（头部「N 人 · M 在线」与详情面板共用一次拉取，按群缓存） */
+  const groupMembersCache = useRef<Map<number, UserDTO[]>>(new Map());
+  useEffect(() => {
+    if (!auth || !activeConvKey || !activeConvKey.startsWith('group:')) return;
+    const gid = parseInt(activeConvKey.replace('group:', ''), 10);
+    if (groupMembersCache.current.has(gid)) {
+      setGroupMembers(groupMembersCache.current.get(gid) ?? null);
+      setGroupMembersError('');
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch(`/api/groups/${gid}/members`, {
+          headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
+        });
+        if (!res.ok) {
+          if (!cancelled) setGroupMembersError(res.status === 403 ? '仅群成员可查看' : `加载失败 ${res.status}`);
+          return;
+        }
+        const data: UserDTO[] = await res.json();
+        if (!cancelled) {
+          groupMembersCache.current.set(gid, data);
+          setGroupMembers(data);
+          setGroupMembersError('');
+        }
+      } catch {
+        if (!cancelled) setGroupMembersError('网络错误');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 成员按群缓存
+  }, [activeConvKey, auth?.token]);
+
+  /* Esc 关闭聊天详情（桌面侧栏/移动全屏） */
+  useEffect(() => {
+    if (!showInfo) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowInfo(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showInfo]);
+
+  const activePrefs: ConvPrefs = activeConvKey
+    ? convPrefsMap.get(activeConvKey) ?? { muted: false, pinned: false }
+    : { muted: false, pinned: false };
+
+  function handlePrefsChange(next: ConvPrefs) {
+    if (!activeConvKey) return;
+    saveConvPrefs(activeConvKey, next);
+    setConvPrefsMap((prev) => {
+      const n = new Map(prev);
+      n.set(activeConvKey, next);
+      return n;
+    });
+  }
+
+  function handleClearHistory() {
+    if (!activeConvKey) return;
+    setConvMessages((prev) => {
+      const n = new Map(prev);
+      n.delete(activeConvKey);
+      return n;
+    });
+    setUnreadMap((prev) => {
+      const n = new Map(prev);
+      n.delete(activeConvKey);
+      return n;
+    });
+  }
+
+  function handleDeleteConversation() {
+    handleClearHistory();
+    setShowInfo(false);
+    if (isMobile) goBack();
+    setActiveConvKey(null);
+  }
 
   /* ---- 断线重连后重拉当前会话 ----
      断线窗口内服务端不会补推消息，若不主动重拉，窗口内的消息要等刷新/切会话才出现。 */
@@ -738,6 +836,29 @@ function ChatPageInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- subscribe 稳定引用
   }, [subscribe, userId]);
 
+  /* 从详情面板主动开启 E2EE：拉对端公钥并协商（结果反映在 hasSession）。 */
+  async function handleInitE2ee(convKey: string) {
+    if (!auth || convKey.startsWith('group:')) return;
+    if (e2eeManager.hasSession(convKey)) return;
+    const peerId = convKey
+      .replace('p2p:', '')
+      .split(':')
+      .map(Number)
+      .find((id) => id !== userId);
+    if (!peerId) return;
+    try {
+      const r = await apiFetch(`/api/keys/${peerId}/bundle`, {
+        headers: { 'X-Auth-Token': auth.token } },
+      );
+      const bundle = r.ok ? await r.json() : null;
+      if (bundle?.identityKey && bundle?.signedPreKey) {
+        await e2eeManager.initiate(convKey, bundle);
+      }
+    } catch {
+      /* 网络错误：保持明文，不阻塞界面 */
+    }
+  }
+
   const activeContact = contacts.find((c) => c.key === activeConvKey);
   const rawMessages = activeConvKey ? convMessages.get(activeConvKey) || [] : [];
   /* E2EE：把密文消息透明解密后渲染（原始密文仍存在 convMessages 中） */
@@ -973,7 +1094,14 @@ function ChatPageInner() {
                   </button>
                 </div>
               ) : (
-                conversations.map((conv) => (
+                /* 置顶会话排最前（组内仍按最近活跃）；免打扰显示图标（列表仍保留未读数字） */
+                [...conversations]
+                  .sort((a, b) => {
+                    const pa = convPrefsMap.get(a.key)?.pinned ? 1 : 0;
+                    const pb = convPrefsMap.get(b.key)?.pinned ? 1 : 0;
+                    return pb - pa;
+                  })
+                  .map((conv) => (
                   <div
                     key={conv.key}
                     className={`${styles.row} ${conv.key === activeConvKey ? styles.rowActive : ''}`}
@@ -989,6 +1117,12 @@ function ChatPageInner() {
                     <div className={styles.rowBody}>
                       <div className={styles.rowTop}>
                         <span className={styles.rowName}>{conv.name}</span>
+                        {convPrefsMap.get(conv.key)?.pinned && (
+                          <PinIcon size={12} className={styles.rowFlag} aria-label="已置顶" />
+                        )}
+                        {convPrefsMap.get(conv.key)?.muted && (
+                          <BellOffIcon size={12} className={styles.rowFlag} aria-label="免打扰" />
+                        )}
                         <span className={styles.rowTime}>{formatTime(conv.lastTime)}</span>
                       </div>
                       <div className={styles.rowBottom}>
@@ -1068,7 +1202,7 @@ function ChatPageInner() {
             <header className={styles.chatHeader}>
               {isMobile && (
                 <button className={styles.backBtn} onClick={goBack} aria-label="返回">
-                  <ArrowLeftIcon />
+                  <ArrowLeftIcon size={20} />
                 </button>
               )}
               <div
@@ -1077,6 +1211,9 @@ function ChatPageInner() {
                 }`}
               >
                 {activeContact.name.charAt(0).toUpperCase()}
+                {activeContact.type === 'p2p' && activeContact.user?.online && (
+                  <span className={styles.chatAvatarDot} aria-label="在线" />
+                )}
               </div>
               <div className={styles.chatMeta}>
                 <div className={styles.chatName}>{activeContact.name}</div>
@@ -1096,19 +1233,32 @@ function ChatPageInner() {
                     ) : (
                       '离线'
                     )
+                  ) : groupMembers ? (
+                    `${groupMembers.length} 人 · ${groupMembers.filter((m) => m.online).length} 人在线`
                   ) : (
-                    `群组 · ${activeContact.group?.memberCount || '?'} 人`
+                    `${activeContact.group?.memberCount ?? '?'} 人`
                   )}
                 </div>
               </div>
-              <button
-                className={styles.headerIconBtn}
-                onClick={() => setShowMessageSearch((v) => !v)}
-                aria-label="搜索消息"
-                title="搜索消息"
-              >
-                <SearchIcon size={18} />
-              </button>
+              <div className={styles.headerActions}>
+                <button
+                  className={styles.headerIconBtn}
+                  onClick={() => setShowMessageSearch((v) => !v)}
+                  aria-label="搜索消息"
+                  title="搜索消息"
+                >
+                  <SearchIcon size={18} />
+                </button>
+                <button
+                  className={styles.headerIconBtn}
+                  onClick={() => setShowInfo((v) => !v)}
+                  aria-label="聊天详情"
+                  aria-expanded={showInfo}
+                  title="聊天详情"
+                >
+                  <MoreHorizontalIcon size={18} />
+                </button>
+              </div>
             </header>
 
             {showMessageSearch && activeConvKey && (
@@ -1261,6 +1411,33 @@ function ChatPageInner() {
           </div>
         )}
       </main>
+
+      {showInfo && activeContact && activeConvKey && (
+        <ChatInfoPanel
+          variant={isMobile ? 'mobile' : 'desktop'}
+          contact={activeContact}
+          convKey={activeConvKey}
+          onClose={() => setShowInfo(false)}
+          onSearchRecords={() => {
+            setShowInfo(isMobile ? false : true);
+            setShowMessageSearch(true);
+          }}
+          onClearHistory={handleClearHistory}
+          onDeleteConversation={handleDeleteConversation}
+          e2eeActive={activeConvKey.startsWith('p2p:') && e2eeManager.hasSession(activeConvKey)}
+          onToggleE2ee={() => {
+            if (activeConvKey.startsWith('p2p:')) void handleInitE2ee(activeConvKey);
+          }}
+          onMentionAll={() => {
+            setInputText((prev) => `${prev}@全体成员 `);
+            if (isMobile) setShowInfo(false);
+          }}
+          prefs={activePrefs}
+          onPrefsChange={handlePrefsChange}
+          members={groupMembers}
+          membersError={groupMembersError}
+        />
+      )}
 
       {showGroupModal && (
         <CreateGroupModal
