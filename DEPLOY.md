@@ -89,6 +89,31 @@ kubectl apply -k deploy/kubernetes/
 `deploy/nginx/webchat.conf` 是前端静态 + `/api`、`/ws` 反代模板，部署在路径 3/4 前做 TLS 时可参考，
 需按实际 DNS 调整 `resolver` 并配置证书。
 
+## 6. 分离部署（前端静态托管 + 独立后端，实测）
+
+前后端各自独立部署（真跨域，浏览器从静态源直连后端）：
+
+```bash
+# 后端（任意位置）——关键是 allowlist 写上静态前端域名：
+WEBCHAT_ALLOWED_ORIGINS=https://<静态域名> \
+MYSQL_HOST=... MONGO_HOST=... REDIS_HOST=... JWT_SECRET=... \
+java -jar packages/server/target/webchat-server-1.0.0.jar
+
+# 前端（任选其一静态托管 dist/）：
+#   - GitHub Pages：仓库自带 workflow（.github/workflows/deploy-frontend.yml）
+#   - 对象存储 / 独立 Nginx / 任意静态服务器
+#   - 零依赖方案：python3 scripts/static_server.py packages/frontend/dist --port 3000
+```
+
+要点（均已实测：静态源 ↔ 跨域后端注册/登录/WS 实时消息全链路）：
+- `WEBCHAT_ALLOWED_ORIGINS` 逗号分隔多源；CORS / WebSocket origin / actuator
+  健康探活跨域全部按此白名单放行（未知 origin 403）
+- 前端指向后端：改 `dist/config.js` 的 `serverUrl`（打包后可改，无需重新构建），
+  或用户首次进入「连接服务器」页手填（带探活）
+- 静态托管需 SPA 回退（未知路径回 index.html；gh-pages 用 404.html 方案，
+  构建产物已自带 404.html）
+- gh-pages 子路径形态自动切 hash 路由（`routingMode: 'hash'`）
+
 ## 生产检查清单
 
 1. `JWT_SECRET` 已注入强随机值（≥64 字符）

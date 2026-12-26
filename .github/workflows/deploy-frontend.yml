@@ -1,0 +1,66 @@
+name: Deploy Frontend to GitHub Pages
+
+# 分离部署路径之一：前端发布到 GitHub Pages（静态托管，零服务器），
+# 用户首次进入时通过「连接服务器」页填自己的后端地址。
+# 后端部署在用户自选的位置（VPS / compose / 云数据库组合，见 DEPLOY.md），
+# 并配置 WEBCHAT_ALLOWED_ORIGINS=https://<owner>.github.io。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/frontend/**'
+      - '.github/workflows/deploy-frontend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build frontend
+        run: npm run build:frontend
+      - name: GitHub Pages 适配（相对基址 + hash 路由 + SPA 回退）
+        run: |
+          # 1) 404.html 已随构建产出（SPA 回退）
+          test -f packages/frontend/dist/404.html
+          # 2) 相对资源基址（gh-pages 项目路径为 /<repo>/）——构建产物是自闭合标签
+          sed -i 's|<base href="/"/>|<base href="./"/>|' packages/frontend/dist/index.html
+          cp packages/frontend/dist/index.html packages/frontend/dist/404.html
+          # 3) hash 路由：子路径下 BrowserRouter 不匹配（config.js 运行时读取）
+          cat > packages/frontend/dist/config.js <<'JS'
+          window.__WEBCHAT_CONFIG__ = {
+            // GitHub Pages 静态托管：hash 路由适配子路径；后端地址由
+            // 用户在「连接服务器」页自行填写（分离部署的最终指向）。
+            routingMode: 'hash',
+          };
+          JS
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: packages/frontend/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
