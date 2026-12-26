@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { hueIndex } from '../components/avatarHue';
 import ChatInfoPanel, { loadConvPrefs, saveConvPrefs, type ConvPrefs } from '../components/ChatInfoPanel';
 import UserCard from '../components/UserCard';
@@ -879,6 +879,20 @@ function ChatPageInner() {
       /* 网络错误：保持明文，不阻塞界面 */
     }
   }
+
+  /* 个人主页「发消息」入口：/app/chat?to={userId} → 打开对应私聊。
+     仅当该用户已是联系人（好友）时生效——非好友没有会话数据，走加好友路径。 */
+  const searchTo = useSearchParams()[0].get('to');
+  useEffect(() => {
+    const toId = searchTo ? parseInt(searchTo, 10) : NaN;
+    const key = !Number.isNaN(toId) && toId > 0
+      ? `p2p:${Math.min(userId, toId)}:${Math.max(userId, toId)}`
+      : null;
+    if (key && contacts.some((c) => c.key === key) && !activeConvKey) {
+      selectConv(key);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅入口参数驱动
+  }, [searchTo, contacts.length]);
 
   const activeContact = contacts.find((c) => c.key === activeConvKey);
   const rawMessages = activeConvKey ? convMessages.get(activeConvKey) || [] : [];

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiFetch } from '../config/apiClient';
 import { useAuth } from '../context/AuthContext';
 import type { GroupDTO, UserDTO } from '../types';
@@ -92,6 +93,10 @@ export default function UserCard({
 
         {error && <div className={styles.error} role="alert">{error}</div>}
 
+        <Link to={`/profile/${user.id}`} className={styles.profileLink}>
+          查看主页
+        </Link>
+
         <div className={styles.actions}>
           {isFriend ? (
             <button type="button" className={styles.primary} onClick={() => onMessage(user)}>
@@ -125,3 +130,5 @@ export default function UserCard({
     </div>
   );
 }
+
+/* 修复：JSX 末尾 actions 之后的 profileLink 样式在 module.css 定义 */

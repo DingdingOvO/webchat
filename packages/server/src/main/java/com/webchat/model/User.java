@@ -30,6 +30,10 @@ public class User {
     @Column(columnDefinition = "TEXT")
     private String avatar;
 
+    /** 个性签名（个人主页展示的公开自述）。 */
+    @Column(length = 60)
+    private String signature;
+
     @Column(nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
@@ -82,6 +86,14 @@ public class User {
 
     public void setAvatar(String avatar) {
         this.avatar = avatar;
+    }
+
+    public String getSignature() {
+        return signature;
+    }
+
+    public void setSignature(String signature) {
+        this.signature = signature;
     }
 
     public LocalDateTime getCreatedAt() {

@@ -183,3 +183,15 @@
 .verifyInput:focus {
   border-color: var(--accent);
 }
+
+/* 底部「查看主页」链接（次级入口） */
+.profileLink {
+  margin-top: var(--s-3);
+  font-size: var(--t-xs);
+  color: var(--text-tertiary);
+  text-decoration: none;
+}
+
+.profileLink:hover {
+  color: var(--accent);
+}
