@@ -74,6 +74,17 @@ export function resolveServerUrl(configServerUrl: string | undefined, savedServe
 }
 
 /** 从全局配置读取打包时填入的 serverUrl。 */
+/** 路由模式（分离部署的静态子路径场景用 hash）：'hash' | 'history'，默认 history。 */
+export function getRoutingMode(): 'hash' | 'history' {
+  try {
+    const cfg = (window as { __WEBCHAT_CONFIG__?: { routingMode?: 'hash' | 'history' } })
+      .__WEBCHAT_CONFIG__;
+    return cfg?.routingMode === 'hash' ? 'hash' : 'history';
+  } catch {
+    return 'history';
+  }
+}
+
 export function getConfiguredServerUrl(): string {
   return normalizeServerUrl(window.__WEBCHAT_CONFIG__?.serverUrl);
 }
