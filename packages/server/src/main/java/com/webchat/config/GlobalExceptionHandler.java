@@ -82,6 +82,25 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<?> handleNotFound(NoResourceFoundException ex) {
+        // 同源托管前端时（后端直出 dist），SPA 路由路径（/login 等）会落到这里。
+        // 浏览器导航请求（Accept: text/html）重定向到 index.html 让前端路由接管；
+        // API/非浏览器请求保持 404「接口不存在」（前端 fetch 不会带 text/html）。
+        String accept = "";
+        try {
+            jakarta.servlet.http.HttpServletRequest request =
+                    (jakarta.servlet.http.HttpServletRequest)
+                            org.springframework.web.context.request.RequestContextHolder
+                                    .currentRequestAttributes()
+                                    .resolveReference(
+                                            org.springframework.web.context.request
+                                                    .RequestAttributes.REFERENCE_REQUEST);
+            accept = request == null ? "" : String.valueOf(request.getHeader("Accept"));
+        } catch (IllegalStateException noRequest) {
+            // 非请求线程（单元测试等）按 API 语义处理
+        }
+        if (accept.contains("text/html")) {
+            return ResponseEntity.status(302).header("Location", "/index.html").build();
+        }
         return ResponseEntity.status(404).body(Map.of(FIELD_ERROR, "接口不存在"));
     }
 

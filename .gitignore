@@ -25,3 +25,6 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+packages/frontend/core
+packages/server/core
+core
