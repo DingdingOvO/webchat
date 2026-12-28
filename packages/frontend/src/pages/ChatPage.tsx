@@ -149,6 +149,12 @@ function ChatPageInner() {
     })();
   }, [auth]);
 
+  /* ---- 挂载时拉一次 @我聚合（「有人@我」入口仅在有内容时出现） ---- */
+  useEffect(() => {
+    void fetchMentions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 挂载一次
+  }, [auth?.token]);
+
   /* ---- 挂载时从服务端回填未读徽标 ----
      此前徽标是纯前端会话态，刷新页面即全丢，而服务端 Redis 里的计数仍在累积。 */
   useEffect(() => {
@@ -914,18 +920,22 @@ function ChatPageInner() {
     return msgs.some((m) => m.mentions && m.mentions.includes(userId));
   }
 
-  /* 「有人@我」聚合：打开面板拉 /api/chat/mentions/me */
-  async function openMentionPanel() {
+  /* 拉取「@我」聚合（挂载一次供入口判断；打开面板时刷新）。 */
+  async function fetchMentions() {
     if (!auth) return;
-    setMentionPanel(true);
     try {
       const res = await apiFetch('/api/chat/mentions/me', {
-        headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token } },
-      );
+        headers: { Authorization: `Bearer ${auth.token}`, 'X-Auth-Token': auth.token },
+      });
       if (res.ok) setMentionMsgs(await res.json());
     } catch {
-      /* 网络错误：面板显示已加载的空态 */
+      /* 网络错误：入口不出现（静默） */
     }
+  }
+
+  async function openMentionPanel() {
+    setMentionPanel(true);
+    await fetchMentions();
   }
 
   /* 从详情面板主动开启 E2EE：拉对端公钥并协商（结果反映在 hasSession）。 */
@@ -1138,25 +1148,31 @@ function ChatPageInner() {
           </div>
         )}
 
-        <button
-          type="button"
-          className={styles.friendsEntryBtn}
-          onClick={() => navigate('/app/friends')}
-          aria-label={`新的朋友，${pendingRequests.length} 条待处理申请`}
-          title="新的朋友"
-        >
-          新的朋友
+        {pendingRequests.length > 0 && (
           <button
-          type="button"
-          className={styles.friendsEntryBtn}
-          onClick={openMentionPanel}
-          aria-label="有人@我"
-          title="有人@我"
-        >
-          有人@我
-        </button>
+            type="button"
+            className={styles.friendsEntryBtn}
+            onClick={() => navigate('/app/friends')}
+            aria-label={`${pendingRequests.length} 条好友申请`}
+            title="好友申请"
+          >
+            {pendingRequests.length} 条好友申请
+          </button>
+        )}
 
-        {mentionPanel && (
+        {mentionMsgs.length > 0 && !mentionPanel && (
+          <button
+            type="button"
+            className={styles.friendsEntryBtn}
+            onClick={openMentionPanel}
+            aria-label={`${mentionMsgs.length} 条 @我的消息`}
+            title="有人@我"
+          >
+            有人@我（{mentionMsgs.length}）
+          </button>
+        )}
+
+{mentionPanel && (
           <div className={styles.mentionPanel} role="dialog" aria-label="提到我的消息">
             <div className={styles.mentionPanelHead}>
               <span className={styles.mentionPanelTitle}>有人@我</span>
@@ -1184,21 +1200,6 @@ function ChatPageInner() {
             )}
           </div>
         )}
-
-        {pendingRequests.length > 0 && (
-            <span className={styles.friendsEntryBadge}>{pendingRequests.length}</span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          className={styles.friendsEntryBtn}
-          onClick={openMentionPanel}
-          aria-label="有人@我"
-          title="有人@我"
-        >
-          有人@我
-        </button>
 
         {mentionPanel && (
           <div className={styles.mentionPanel} role="dialog" aria-label="提到我的消息">
